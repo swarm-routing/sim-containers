@@ -1004,20 +1004,14 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Harden the runner (block egress)
+      - name: Harden the runner (audit egress)
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
         timeout-minutes: 2  # its download and start take seconds (swarm-routing/.github#164)
         with:
-          # the bot token (api.github.com), the clone and push (github.com),
-          # ns3_image_lock.py's registry reads (ghcr.io, its blobs on
-          # pkg-containers), git ls-remote and the compare API
-          egress-policy: block
-          allowed-endpoints: >
-            api.github.com:443
-            github.com:443
-            ghcr.io:443
-            pkg-containers.githubusercontent.com:443
-            results-receiver.actions.githubusercontent.com:443
+          # a new job starts in audit; its block list comes from its recorded
+          # runs (swarm-routing/.github CONTRIBUTING invariant 5)
+          egress-policy: audit
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Bot token (pushes the branch and opens the PR in swarm-routing/.github)
         id: bot
         timeout-minutes: 2
@@ -1032,6 +1026,7 @@ jobs:
           GH_TOKEN: ${{ steps.bot.outputs.token }}
           GIT_NAME: ${{ steps.bot.outputs.git-name }}
           GIT_EMAIL: ${{ steps.bot.outputs.git-email }}
+          SOURCE: ${{ steps.bot.outputs.source }}
           REPO: ${{ github.repository_owner }}/.github
           BRANCH: org-bot/ns3-image-lock
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -1048,6 +1043,21 @@ jobs:
           fi
           # `--ns3 latest`: a new ns-3 release moves the lock too (latest-optimized names it)
           python3 tools/checks/ns3_image_lock.py bump ns3-image.lock --ns3 latest --write | tee "$RUNNER_TEMP/notes"
+          # `bump` reads the versioned `<ver>-<profile>` tags, which promote
+          # moves before the canary: propose only digests the canary-approved
+          # `latest-<profile>` tags name (rule 18), else hold the bump
+          held=()
+          for p in optimized debug sanitized; do
+            key="IMAGE_${p^^}_DIGEST"
+            want=$(sed -n "s/^${key}=//p" ns3-image.lock)
+            got=$(docker buildx imagetools inspect "${IMAGE}:latest-${p}" --format '{{json .Manifest.Digest}}' | tr -d '"')
+            [ "$want" = "$got" ] || held+=("${p}: ${want} is not latest-${p} (${got})")
+          done
+          if [ "${#held[@]}" -gt 0 ]; then
+            printf '::warning::ns3-image.lock bump held: %s\n' "${held[@]}"
+            printf 'ns3-image.lock: bump held, %s\n' "${held[@]}" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           head="${GITHUB_REPOSITORY_OWNER}:${BRANCH}"
           pr=$(gh api "repos/${REPO}/pulls?state=open&head=${head}" --jq '.[0].number // empty')
           if git diff --quiet -- ns3-image.lock; then
@@ -1066,8 +1076,12 @@ jobs:
             echo "ns3-image.lock: ${BRANCH} already carries this bump" >> "$GITHUB_STEP_SUMMARY"
           else
             # the bot's identity (the org's DCO check exempts a [bot] login or
-            # a noreply email); with the fallback token, its account's noreply
-            if [ -z "$GIT_NAME" ]; then
+            # a noreply email); with the fallback token, its account's noreply.
+            # An App token whose identity lookup failed has no /user: stop.
+            if [ -z "$GIT_NAME" ] && [ "$SOURCE" = app ]; then
+              echo "::error::the App's bot identity lookup failed (bot-token step): re-run the job"
+              exit 1
+            elif [ -z "$GIT_NAME" ]; then
               GIT_NAME=$(gh api user --jq .login)
               GIT_EMAIL="$(gh api user --jq .id)+${GIT_NAME}@users.noreply.github.com"
             fi

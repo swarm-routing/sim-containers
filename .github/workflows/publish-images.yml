@@ -986,6 +986,116 @@ jobs:
             echo "$name: ${tags} -> \`${digest}\`" >> "$GITHUB_STEP_SUMMARY"
           done
 
+  # The org's one simulator pin (swarm-routing/.github `ns3-image.lock`,
+  # swarm-routing/.github#1205, #318): once `latest` moved, i.e. after the
+  # downstream canary (rule 18), open or update the one bump PR there. The lock
+  # and `tools/checks/ns3_image_lock.py bump` are read from that repository's
+  # main at run time (nothing typed, nothing vendored); `bump` reads every
+  # value from the registry, so a run that promoted nothing the lock names
+  # (another base, an on-demand older release) finds the lock current and
+  # opens nothing. No lock on its main yet: a no-op. Not in `images gate`: the
+  # images are published by now, and a failure here is red on its own.
+  lock-bump:
+    name: ns3-image.lock bump PR
+    needs: [latest]
+    if: ${{ !cancelled() && needs.latest.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Harden the runner (block egress)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        timeout-minutes: 2  # its download and start take seconds (swarm-routing/.github#164)
+        with:
+          # the bot token (api.github.com), the clone and push (github.com),
+          # ns3_image_lock.py's registry reads (ghcr.io, its blobs on
+          # pkg-containers), git ls-remote and the compare API
+          egress-policy: block
+          allowed-endpoints: >
+            api.github.com:443
+            github.com:443
+            ghcr.io:443
+            pkg-containers.githubusercontent.com:443
+            results-receiver.actions.githubusercontent.com:443
+      - name: Bot token (pushes the branch and opens the PR in swarm-routing/.github)
+        id: bot
+        timeout-minutes: 2
+        uses: swarm-routing/.github/.github/actions/bot-token@01ca90d7cb417b3a5806859f11ad54c5f6391024 # main@2026-12-06
+        with:
+          app-id: ${{ secrets.BOT_APP_ID }}
+          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+          fallback-token: ${{ secrets.ORG_BOT_TOKEN }}
+      - name: Bump the lock, open or update the PR
+        timeout-minutes: 6
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          GIT_NAME: ${{ steps.bot.outputs.git-name }}
+          GIT_EMAIL: ${{ steps.bot.outputs.git-email }}
+          REPO: ${{ github.repository_owner }}/.github
+          BRANCH: org-bot/ns3-image-lock
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          [ -n "$GH_TOKEN" ] || { echo "::error::no bot token: the ns3-image.lock PR cannot be opened"; exit 1; }
+          export GIT_TERMINAL_PROMPT=0
+          gh auth setup-git  # git's credential helper: gh, with GH_TOKEN
+          git clone --quiet --depth 1 "https://github.com/${REPO}.git" org
+          cd org
+          if [ ! -f ns3-image.lock ] || [ ! -f tools/checks/ns3_image_lock.py ]; then
+            echo "ns3-image.lock: not on ${REPO}'s main yet, nothing to bump" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # `--ns3 latest`: a new ns-3 release moves the lock too (latest-optimized names it)
+          python3 tools/checks/ns3_image_lock.py bump ns3-image.lock --ns3 latest --write | tee "$RUNNER_TEMP/notes"
+          head="${GITHUB_REPOSITORY_OWNER}:${BRANCH}"
+          pr=$(gh api "repos/${REPO}/pulls?state=open&head=${head}" --jq '.[0].number // empty')
+          if git diff --quiet -- ns3-image.lock; then
+            echo "ns3-image.lock: current on ${REPO}'s main" >> "$GITHUB_STEP_SUMMARY"
+            if [ -n "$pr" ]; then  # its bump is no longer what the registry says
+              gh api -X POST "repos/${REPO}/issues/${pr}/comments" -f body="The lock on main is current ([run](${RUN_URL})): closing this bump." > /dev/null
+              gh api -X PATCH "repos/${REPO}/pulls/${pr}" -f state=closed > /dev/null
+              echo "closed ${REPO}#${pr}" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            exit 0
+          fi
+          # the same bump already on the branch: nothing to push (idempotent)
+          if git fetch --quiet --depth 2 origin "$BRANCH" 2>/dev/null \
+              && git diff --quiet FETCH_HEAD -- ns3-image.lock \
+              && [ "$(git rev-parse FETCH_HEAD~1)" = "$(git rev-parse HEAD)" ]; then
+            echo "ns3-image.lock: ${BRANCH} already carries this bump" >> "$GITHUB_STEP_SUMMARY"
+          else
+            # the bot's identity (the org's DCO check exempts a [bot] login or
+            # a noreply email); with the fallback token, its account's noreply
+            if [ -z "$GIT_NAME" ]; then
+              GIT_NAME=$(gh api user --jq .login)
+              GIT_EMAIL="$(gh api user --jq .id)+${GIT_NAME}@users.noreply.github.com"
+            fi
+            git -c user.name="$GIT_NAME" -c user.email="$GIT_EMAIL" \
+                commit --quiet -m "chore(ns3-image): bump ns3-image.lock" \
+                -m "From ${GITHUB_REPOSITORY} publish-images run ${RUN_URL}." -- ns3-image.lock
+            git push --quiet --force origin "HEAD:refs/heads/${BRANCH}"
+          fi
+          {
+            echo "\`tools/checks/ns3_image_lock.py bump ns3-image.lock --ns3 latest\`, after ${GITHUB_REPOSITORY}'s publish-images run promoted the images and moved \`latest-*\` (every downstream canary passed): ${RUN_URL}"
+            echo
+            echo '~~~'
+            cat "$RUNNER_TEMP/notes"
+            echo '~~~'
+            echo
+            echo "Part of ${GITHUB_REPOSITORY_OWNER}/.github#1205 (${GITHUB_REPOSITORY}#318)."
+            echo
+            echo "_Opened by ${GITHUB_REPOSITORY}'s publish-images.yml; the next promote updates this PR._"
+          } > "$RUNNER_TEMP/body"
+          if [ -n "$pr" ]; then
+            gh api -X PATCH "repos/${REPO}/pulls/${pr}" -F body=@"$RUNNER_TEMP/body" > /dev/null
+            echo "ns3-image.lock: updated ${REPO}#${pr}" >> "$GITHUB_STEP_SUMMARY"
+          else
+            url=$(gh api -X POST "repos/${REPO}/pulls" -f title="chore(ns3-image): bump ns3-image.lock" \
+                -f head="$BRANCH" -f base=main -F body=@"$RUNNER_TEMP/body" --jq .html_url)
+            echo "ns3-image.lock: opened ${url}" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   discard:
     name: discard this run's candidates
     needs: [resolve, select, test, promote, canary, latest]

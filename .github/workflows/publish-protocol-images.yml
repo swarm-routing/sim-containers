@@ -257,7 +257,7 @@ jobs:
         run: test/run.sh --stages security,structure,profile,smoke,integration,patches,protocol "$REF"
       - name: Install cosign
         if: env.WRITE_REGISTRY == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-        uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         timeout-minutes: 2
       - name: SBOM (CycloneDX, Trivy pinned by digest)
         if: env.WRITE_REGISTRY == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'

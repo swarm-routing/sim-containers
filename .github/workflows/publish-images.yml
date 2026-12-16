@@ -1015,7 +1015,7 @@ jobs:
       - name: Bot token (pushes the branch and opens the PR in swarm-routing/.github)
         id: bot
         timeout-minutes: 2
-        uses: swarm-routing/.github/.github/actions/bot-token@2ea5590a3d6756691f7838220e1a7b5de9c3020c # main@2026-12-14
+        uses: swarm-routing/.github/.github/actions/bot-token@c220724c8f31ce3e56ccca8bcbf30e05d03b2079 # main@2026-12-16
         with:
           app-id: ${{ secrets.BOT_APP_ID }}
           private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}

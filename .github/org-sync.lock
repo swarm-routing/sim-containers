@@ -2,4 +2,4 @@
 # rendered from (swarm-routing/.github#586): `check / org-sync` checks them
 # against the templates at this commit. Written by tools/org-sync/org_sync.py
 # apply (org-bot's refresh PR), never by hand.
-commit = "12badaf0679b2fde843d66168cd37c40db22350c"
+commit = "53b34fae4d2a278597b85bcd8e8c1a1357dc7a09"

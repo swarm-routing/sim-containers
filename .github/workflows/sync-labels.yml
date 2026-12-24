@@ -21,4 +21,4 @@ jobs:
     permissions:
       contents: read
       issues: write
-    uses: swarm-routing/.github/.github/workflows/sync-labels.yml@a3d63d47e1e8fc38d2435711cf9dcc4e9c451be6 # main@2026-12-23
+    uses: swarm-routing/.github/.github/workflows/sync-labels.yml@78cea3fcb397b948742e8f94f13ef1edbc144577 # main@2026-12-24

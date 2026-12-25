@@ -303,31 +303,11 @@ jobs:
           DIGEST: ${{ steps.build.outputs.digest }}
           TAGS: ${{ matrix.tags }}
         run: |
-          # The -<sha7> tag is an immutable pin, as on ns3-dev: once set it
-          # never moves; the other tags follow the newest tested digest.
-          sha7="${GITHUB_SHA::7}"
-          set_tags=(); kept=()
-          for t in $TAGS; do
-            if [[ "$t" != *"-${sha7}" ]]; then set_tags+=("$t"); continue; fi
-            if out=$(docker buildx imagetools inspect "${IMAGE}:${t}" --format '{{json .Manifest}}' 2>&1); then
-              cur=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])' <<<"$out")
-              if [ "$cur" = "$DIGEST" ]; then set_tags+=("$t"); else kept+=("$t ($cur)"); fi
-            elif grep -qiE 'not found|manifest unknown' <<<"$out"; then
-              set_tags+=("$t")
-            else
-              echo "$out" >&2
-              echo "::error::cannot tell whether ${IMAGE}:${t} exists; not promoting"; exit 1
-            fi
-          done
-          args=()
-          for t in "${set_tags[@]}"; do args+=(-t "${IMAGE}:${t}"); done
-          docker buildx imagetools create "${args[@]}" "${CANDIDATE}@${DIGEST}"
-          for k in "${kept[@]}"; do echo "kept immutable pin \`$k\`" >> "$GITHUB_STEP_SUMMARY"; done
-          for t in "${set_tags[@]}"; do
-            got=$(docker buildx imagetools inspect "${IMAGE}:${t}" --format '{{json .Manifest}}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])')
-            [ "$got" = "$DIGEST" ] || { echo "::error::${IMAGE}:${t} is $got, tested $DIGEST"; exit 1; }
-          done
-          { echo "promoted \`${IMAGE}@${DIGEST}\`:"; for t in "${set_tags[@]}"; do echo "- \`$t\`"; done; } >> "$GITHUB_STEP_SUMMARY"
+          # As on ns3-dev: an immutable tag never moves; a second digest of
+          # this commit gets -<sha7>-r<run id>-<attempt> (#356).
+          read -ra tags <<<"$TAGS"
+          python3 tools/promote_tags.py promote --image "$IMAGE" --candidate "$CANDIDATE" \
+            --digest "$DIGEST" --sha "$GITHUB_SHA" "${tags[@]}"
       - name: Sign (keyless, by digest)
         if: env.WRITE_REGISTRY == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:

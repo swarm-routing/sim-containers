@@ -31,8 +31,8 @@ test/patches.sh                   the patches stage (docs/adr/0002; EXPECT_VARIA
 test/unit.sh                      ns-3's own QUICK unit suites for the modules in test/ns3-suites.txt (full on debug/sanitized; UNIT_SET=light|full overrides, light on PRs for the OS variants); prints every suite's time
 test/ns3-suites.txt               which modules' suites the unit stage runs, per profile group; `split`/`shard` lines: which profiles test in parallel jobs (#86); `main-only`: suites pull requests leave out (#86)
 test/known-failures.txt           upstream bugs expected on one exact ns-3 version (strict XFAIL, shown in the summary)
-test/downstream.sh                the downstream canary: clone, stage, ns3-build-contrib --test and run each consumer in test/downstream.txt on one image (ubuntu debug only; --check validates the list); gates latest-*
-test/downstream.txt               the org's ns-3 modules the canary builds (name | repo@ref | ns-3 range | modules | suites | stage | run); a new protocol is one line
+test/downstream.sh                the downstream canary: clone, stage, ns3-build-contrib --test and run each consumer in test/downstream.txt on one image (ubuntu debug only; --check validates the list); a gating consumer's failure holds latest-*, an advisory one's only warns (+ tools/test_downstream.py)
+test/downstream.txt               the org's ns-3 modules the canary builds (name | repo@ref | ns-3 range | gating or advisory | modules | suites | stage | run); a new protocol is one line
 test/fixtures/swarm-hello/        minimal contrib module (C++17..C++23) used by the smoke (GPL-2.0-only: an ns-3 module)
 test/fixtures/protocol-hello/     minimal protocol module on swarm-core and routing-bench, used by the protocol stage (GPL-2.0-only)
 test/fixtures/manet-canary/       short MANET program for the integration stage (GPL-2.0-only)

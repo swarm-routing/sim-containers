@@ -73,8 +73,11 @@ with SIGILL on another CPU.
 
 CI that should track ns-3 uses `latest-debug` / `latest-sanitized`; anything
 that produces a published number pins a versioned immutable tag: `-<sha7>`, or
-`-<sha7>-r<run id>-<attempt>` for a refreshed image. Every published digest has
-one (`tools/promote_tags.py pinned` prints it), and neither form ever moves.
+`-<sha7>-r<run id>-<attempt>` for a refreshed image. Every digest published
+since #356 has one (`tools/promote_tags.py pinned` prints it), and neither form
+ever moves. An `ns3-dev` or `ns3-protocol-dev` digest rebuilt from an already
+published commit before that may have rolling tags only; it gets none
+afterwards, so pin the next published one instead.
 
 ### The patched variant
 

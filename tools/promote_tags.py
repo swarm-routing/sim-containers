@@ -26,8 +26,9 @@ error, or a run tag that names another digest, stops the promotion with
 nothing written. The report goes to $GITHUB_STEP_SUMMARY.
 
 `pinned` prints the immutable tag of a published digest, TAG being its rolling
-versioned tag (e.g. 3.49-optimized), from the digest's own labels; exit 1
-when it has none.
+versioned tag (e.g. 3.49-optimized), from the digest's own labels; exit 3
+when the registry confirms it has none. Any error exits 2, and never 3: a
+failed lookup is not a missing tag (1 is Python's own, an uncaught exception).
 """
 
 import argparse
@@ -41,12 +42,18 @@ LABEL_REVISION = "org.opencontainers.image.revision"
 LABEL_BUILD_RUN = "io.github.swarm-routing.build-run"
 
 
+NO_PIN = 3  # `pinned`'s exit code for a digest with no immutable tag
+
+
 class PromoteError(Exception):
     pass
 
 
 def docker(*args):
-    p = subprocess.run(["docker", "buildx", "imagetools", *args], capture_output=True, text=True, timeout=300)
+    try:
+        p = subprocess.run(["docker", "buildx", "imagetools", *args], capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise PromoteError(f"docker buildx imagetools {args[0]}: {e}") from e
     return p.returncode, p.stdout, p.stderr
 
 
@@ -157,7 +164,7 @@ def main(argv=None, run=docker):
             tag = pinned(a.image, a.digest, a.tag, run)
             if tag is None:
                 print(f"no immutable tag names {a.image}@{a.digest}", file=sys.stderr)
-                return 1
+                return NO_PIN
             print(tag)
             return 0
         report = "\n".join(promote(a.image, a.candidate, a.digest, a.sha, a.tags, run)) + "\n"

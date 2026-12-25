@@ -77,6 +77,9 @@ class Stages(unittest.TestCase):
 class Content(unittest.TestCase):
     def test_per_build_labels_and_times_ignored(self):
         self.assertEqual(pt.fingerprint(oci()), pt.fingerprint(oci(rev="c" * 40, run="1-2")))
+        later = oci()
+        later["config"]["Labels"]["org.opencontainers.image.created"] = "2026-12-25T00:00:00Z"
+        self.assertEqual(pt.fingerprint(oci()), pt.fingerprint(later))
 
     def test_layers_env_and_other_labels_count(self):
         self.assertNotEqual(pt.fingerprint(oci()), pt.fingerprint(oci(layers=("sha256:aa", "sha256:cc"))))

@@ -31,7 +31,10 @@
 # are passed to the stages that compare against them; unset, those
 # comparisons are skipped and say so. So are EXPECT_VARIANT (stock|patched),
 # EXPECT_PATCHES and EXPECT_SIM_TOOLS_COMMIT (the matrix entry's `variant`,
-# `patches` and `sim_tools_commit`; empty on a stock entry).
+# `patches` and `sim_tools_commit`; empty on a stock entry), and, for the
+# `labels` stage, EXPECT_REF_NAME, EXPECT_BASE_NAME and EXPECT_BASE_DIGEST.
+# EXPECT_IMAGE=ns3-protocol-dev makes that stage expect the protocol image's
+# own title, url and version (publish-protocol-images.yml).
 #
 # UNIT_SET=full|light picks the unit stage's group in test/ns3-suites.txt;
 # unset (a local run, a push to main, a schedule or dispatch run), the
@@ -68,6 +71,7 @@ if [ -n "$unit_shard" ] && ! [[ "$unit_shard" =~ ^[1-9][0-9]*/[1-9][0-9]*$ ]]; t
 fi
 image=$1
 repo=$(cd "$(dirname "$0")/.." && pwd)
+repo_dir=$repo  # labels() uses `repo` for the GitHub URL
 summary=${GITHUB_STEP_SUMMARY:-/dev/null}
 
 notes=$(mktemp)
@@ -126,11 +130,17 @@ in_image() {
 # then, for an image addressed by digest in a registry (the pipeline's
 # candidate), the index annotations the build sets from the same values: the
 # registry's package page reads them, and promote copies the index as it is.
+# The 14 keys the OCI image spec v1.1.1 pre-defines (annotations.md) must all
+# be there, none empty, expected value or not (#269, #270).
+OCI_KEYS="created authors url documentation source version revision vendor licenses ref.name title description base.digest base.name"
 labels() {
     local fails=0 key want got repo="https://github.com/swarm-routing/sim-containers"
-    local title="" description="" raw patches="" commit=""
-    local p=${EXPECT_PATCHES:-}
-    if [ -n "${EXPECT_VERSION:-}" ] && [ -n "${EXPECT_PROFILE:-}" ] && [ -n "${EXPECT_OS:-}" ]; then
+    local title="" description="" raw patches="" commit="" created="" pair
+    local p=${EXPECT_PATCHES:-} url=$repo doc="$repo#which-image" version=${EXPECT_VERSION:-}
+    if [ "${EXPECT_IMAGE:-ns3-dev}" = ns3-protocol-dev ]; then
+        title=ns3-protocol-dev; version=${EXPECT_REF_NAME:-}
+        url="$repo#the-protocol-ci-image-ns3-protocol-dev"; doc=$url
+    elif [ -n "${EXPECT_VERSION:-}" ] && [ -n "${EXPECT_PROFILE:-}" ] && [ -n "${EXPECT_OS:-}" ]; then
         title="ns3-dev ${EXPECT_VERSION} ${EXPECT_PROFILE}${p:+-patched} (${EXPECT_OS})"
         description="ns-3 ${EXPECT_VERSION} ${EXPECT_PROFILE} profile on ${EXPECT_OS}${p:+, patched ($p)}: a warm Ninja build for swarm-routing contrib modules"
     fi
@@ -138,14 +148,23 @@ labels() {
     if [ -n "${EXPECT_VARIANT:-}" ]; then
         patches=${p:-none}; commit=${EXPECT_SIM_TOOLS_COMMIT:-none}
     fi
+    # The commit's time, when this checkout has the commit (CI's does).
+    if [ -n "${EXPECT_REVISION:-}" ]; then
+        created=$(TZ=UTC0 git -C "$repo_dir" show -s --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd "$EXPECT_REVISION" 2>/dev/null) || created=""
+    fi
     for pair in "org.opencontainers.image.source=$repo" \
-                "org.opencontainers.image.url=$repo" \
-                "org.opencontainers.image.documentation=$repo#which-image" \
+                "org.opencontainers.image.url=$url" \
+                "org.opencontainers.image.documentation=$doc" \
+                "org.opencontainers.image.authors=swarm-routing (https://github.com/swarm-routing)" \
+                "org.opencontainers.image.created=$created" \
+                "org.opencontainers.image.ref.name=${EXPECT_REF_NAME:-}" \
+                "org.opencontainers.image.base.name=${EXPECT_BASE_NAME:-}" \
+                "org.opencontainers.image.base.digest=${EXPECT_BASE_DIGEST:-}" \
                 "org.opencontainers.image.vendor=swarm-routing" \
                 "org.opencontainers.image.title=$title" \
                 "org.opencontainers.image.description=$description" \
                 "org.opencontainers.image.licenses=GPL-2.0-only" \
-                "org.opencontainers.image.version=${EXPECT_VERSION:-}" \
+                "org.opencontainers.image.version=$version" \
                 "io.github.swarm-routing.ns3.profile=${EXPECT_PROFILE:-}" \
                 "io.github.swarm-routing.ns3.base=${EXPECT_OS:-}" \
                 "io.github.swarm-routing.ns3.patches=$patches" \
@@ -162,12 +181,16 @@ labels() {
             echo "  FAIL  $key='$got', expected '$want'" >&2; fails=$((fails + 1))
         fi
     done
+    for key in $OCI_KEYS; do
+        got=$(docker image inspect --format "{{ index .Config.Labels \"org.opencontainers.image.$key\" }}" "$image")
+        [ -n "$got" ] || { echo "  FAIL  org.opencontainers.image.$key is missing or empty" >&2; fails=$((fails + 1)); }
+    done
     case "$image" in
         *@sha256:*) ;;
         *) echo "  SKIP  index annotations (a local image, not a registry digest)"; [ "$fails" -eq 0 ]; return ;;
     esac
     raw=$(docker buildx imagetools inspect --raw "$image") || { echo "  FAIL  cannot read the manifest of $image" >&2; return 1; }
-    for key in title description source url documentation vendor version licenses; do
+    for key in $OCI_KEYS; do
         key="org.opencontainers.image.$key"
         want=$(docker image inspect --format "{{ index .Config.Labels \"$key\" }}" "$image")
         got=$(KEY="$key" python3 -c 'import json,os,sys; m=json.load(sys.stdin); print((m.get("annotations") or {}).get(os.environ["KEY"], "") if "manifests" in m else "<not an index>")' <<<"$raw")

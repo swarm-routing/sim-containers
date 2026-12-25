@@ -15,10 +15,10 @@ hits) and then asks, per image, whether its tests can tell anything new:
     first versioned tag (e.g. 3.49-debug) points to, which promote moves only
     after every test job of that image passed on main (latest-* waits for
     the whole run, so it can lag one image's promotion). The digests themselves always differ: each
-    build stamps its commit and run into two labels (revision, build-run;
-    #52). So the comparison is the image's content: its layers (rootfs
-    diff_ids), its platform and its config (env, cmd, workdir, the other
-    labels...) without those two labels.
+    build stamps its commit, the commit's time and its run into three labels
+    (revision, created, build-run; #52, #270). So the comparison is the
+    image's content: its layers (rootfs diff_ids), its platform and its
+    config (env, cmd, workdir, the other labels...) without those three.
   * And no test input changed since the commit that reference was tested at
     (its revision label), up to this run's HEAD: the files under test/, the
     test wiring (tools/ns3_matrix.py, tools/pass_markers.py, this file,
@@ -72,8 +72,9 @@ import ns3_matrix  # noqa: E402
 
 STAGES = ns3_matrix.STAGES
 ALL = tuple(STAGES)
-# The two labels that differ on every build of the same content.
-PER_BUILD_LABELS = {"org.opencontainers.image.revision", "io.github.swarm-routing.build-run"}
+# The labels that differ between builds of the same content: the commit, its time, the run.
+PER_BUILD_LABELS = {"org.opencontainers.image.revision", "org.opencontainers.image.created",
+                    "io.github.swarm-routing.build-run"}
 CONFIG_KEYS = ("Env", "Cmd", "Entrypoint", "WorkingDir", "User", "ExposedPorts", "Volumes", "StopSignal")
 
 # Changed file -> the stages it feeds. First match wins; a path under test/

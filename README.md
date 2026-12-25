@@ -160,7 +160,9 @@ swarm-adapter-ns3's `swarm-core.lock` at that release), and the image labels
 carry the same (`io.github.swarm-routing.dependencies`,
 `.swarm-adapter-ns3.version`, `.swarm-core.version` and `.swarm-core.commit`:
 the locked swarm-core release, `.routing-bench.version`, `.ns3-dev.image`: the
-ns3-dev digest it was built on). The org's `reusable-ns3-ci.yml` uses it with `protocol-image: true`: a
+ns3-dev digest it was built on). Its `org.opencontainers.image.version` is its
+own tag (`3.49-debug-adapter…`), not the ns-3 release, which is `NS3_VERSION`
+in the image. The org's `reusable-ns3-ci.yml` uses it with `protocol-image: true`: a
 `dependencies` entry at the commit the image holds is used prebuilt, any other
 is built from source over it, as before. Measured on ns-3.49 with ARA
 (swarm-core v2.0.0, routing-bench v1.1.3, `--strict-warnings`, 4 cores): 67
@@ -174,7 +176,7 @@ against 44 s on `sanitized`.
 resolves (ns3-dev `latest-*` by digest, each module's highest `vX.Y.Z` tag
 and its commit), after every successful *Publish images* run on main and
 daily, and only when an input changed; it is tested by digest
-(`test/run.sh`, every stage but `labels` and `unit`, `protocol` included) before it is
+(`test/run.sh`, every stage but `unit`, `labels` and `protocol` included) before it is
 tagged. It inherits ns3-dev's `unit` verdict: its stock ns-3 libraries are
 the base ns3-dev image's files, unrebuilt, which its `protocol` stage proves
 (golden rule 17's one exception; maintainer decision 2026-11-24, #256). The
@@ -268,7 +270,7 @@ matrix entry and commit):
 
 | Stage | Checks |
 |---|---|
-| `labels` | the OCI labels: source, url, documentation, vendor, licence, ns-3 version, profile, base, title and description (both naming the ns-3 version, profile and base, e.g. `ns3-dev 3.49 debug (ubuntu)`, and `patched` on the [patched variant](#the-patched-variant)), the patch set and sim-tools commit (`none` on a stock image), revision, build run; for a candidate addressed by digest, the index annotations too (title, description, source, url, documentation, vendor, version, licence: equal to the labels), which the registry's package page shows and promote copies unchanged |
+| `labels` | all 14 `org.opencontainers.image.*` keys the OCI image spec pre-defines are set (#269, #270), with the right values: source, url, documentation, vendor, authors, licence, created (the commit's time), ref.name (the image's own versioned tag), base name and digest, ns-3 version, profile, base, title and description (both naming the ns-3 version, profile and base, e.g. `ns3-dev 3.49 debug (ubuntu)`, and `patched` on the [patched variant](#the-patched-variant)), the patch set and sim-tools commit (`none` on a stock image), revision, build run; for a candidate addressed by digest, the index annotations too (the same 14 keys, equal to the labels), which the registry's package page shows and promote copies unchanged |
 | `structure` | `/opt/ns-3` configured and built, `ns3-build-contrib` on `PATH`, the environment, the recorded configure line and module list (equal to the Dockerfile's, every module built), the CMake cache matching the profile (build type, asserts, logs, sanitizers, no native optimizations, examples and tests on), the C++ standard the tree requires, `gcovr` at its pinned version on `debug` and `sanitized`, `unzip`, `curl` and `gpg` on `debug` |
 | `profile` | the profile does what its name says: asserts abort and `NS_LOG` prints (`default`, `debug`, `sanitized`) or both are compiled out (`optimized`); on `sanitized`, a planted use-after-free, leak and signed overflow are each reported by ASan, LSan and UBSan; no AVX/AVX-512 instruction in the stock core library (nothing built for the build machine's CPU) |
 | `smoke` | builds `test/fixtures/swarm-hello`, runs its test.py suite, fails above 40 Ninja steps (the warm cache was missed); `--strict-warnings`, `--quality-modules` and `--coverage` do what they promise, and the image's `gcovr` reports the module's coverage |
@@ -344,9 +346,9 @@ only on `main`, so every published image is still tested with it.
 is still built (mostly cache hits), then the `select` job
 ([`tools/pr_tests.py`](tools/pr_tests.py)) compares each candidate with the
 image its versioned tag (e.g. `3.49-debug`) points to, the one `main` last
-tested and promoted. The digests always differ (each build stamps its commit
-and run into two labels), so it compares the content: the layers and the
-config without those two labels. Then:
+tested and promoted. The digests always differ (each build stamps its commit,
+the commit's time and its run into three labels), so it compares the content:
+the layers and the config without those three labels. Then:
 
 | The PR's image | Test inputs* changed since `main` tested it | Tests |
 |---|---|---|

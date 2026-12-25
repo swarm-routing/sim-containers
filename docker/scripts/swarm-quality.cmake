@@ -45,7 +45,9 @@ function(_swarm_quality_apply)
       # exported headers, searched before the system tree, keep it judged.
       set(_own ${PROJECT_BINARY_DIR}/swarm-quality/${m}/include)
       file(REMOVE_RECURSE ${_own})
-      file(GLOB_RECURSE _hdrs
+      # FOLLOW_SYMLINKS: a header exported through a symlinked subdirectory is
+      # the module's own too (#60).
+      file(GLOB_RECURSE _hdrs FOLLOW_SYMLINKS
         ${PROJECT_SOURCE_DIR}/contrib/${m}/*.h ${PROJECT_SOURCE_DIR}/contrib/${m}/*.hh
         ${PROJECT_SOURCE_DIR}/contrib/${m}/*.hpp ${PROJECT_SOURCE_DIR}/contrib/${m}/*.hxx)
       foreach(h IN LISTS _hdrs)

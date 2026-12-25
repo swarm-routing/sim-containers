@@ -307,6 +307,11 @@ class MissingOnly(unittest.TestCase):
             mx = run(LS_REMOTE, "--missing-only", *args)
         return mx, asked
 
+    def test_label_values_name_the_base_built_on_and_one_of_the_tags(self):
+        for e in run(LS_REMOTE):
+            self.assertEqual("docker.io/library/" + e["base_image"], f"{e['base_name']}@{e['base_digest']}")
+            self.assertIn(e["ref_name"], e["tags"].split())
+
     def test_own_tag_is_one_of_the_entry_tags(self):
         mx = run(LS_REMOTE + ["x\trefs/tags/ns-3.49.1"], "--sha", "290685fdeadbeef")
         self.assertEqual({e["version"] for e in mx}, {"3.49.1"})

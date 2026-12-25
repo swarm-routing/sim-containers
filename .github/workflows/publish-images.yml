@@ -334,7 +334,11 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # The Dockerfile's descriptive labels, as index and manifest annotations
+      # org.opencontainers.image.created: the commit's time, never the wall clock.
+      - name: Commit time
+        id: commit
+        run: echo "created=$(TZ=UTC0 git show -s --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd HEAD)" >> "$GITHUB_OUTPUT"
+      # The Dockerfile's org.opencontainers.image labels, as index and manifest annotations
       # (the same values: test/run.sh `labels` compares both).
       - name: Image annotations
         id: annotations
@@ -344,6 +348,10 @@ jobs:
           PROFILE: ${{ matrix.profile }}
           BASE: ${{ matrix.os }}
           PATCHES: ${{ matrix.patches }}
+          CREATED: ${{ steps.commit.outputs.created }}
+          REF_NAME: ${{ matrix.ref_name }}
+          BASE_NAME: ${{ matrix.base_name }}
+          BASE_DIGEST: ${{ matrix.base_digest }}
         run: |
           repo="https://github.com/swarm-routing/sim-containers"
           {
@@ -357,6 +365,12 @@ jobs:
               echo "${level}:org.opencontainers.image.vendor=swarm-routing"
               echo "${level}:org.opencontainers.image.version=${VER}"
               echo "${level}:org.opencontainers.image.licenses=GPL-2.0-only"
+              echo "${level}:org.opencontainers.image.authors=swarm-routing (https://github.com/swarm-routing)"
+              echo "${level}:org.opencontainers.image.created=${CREATED}"
+              echo "${level}:org.opencontainers.image.revision=${GITHUB_SHA}"
+              echo "${level}:org.opencontainers.image.ref.name=${REF_NAME}"
+              echo "${level}:org.opencontainers.image.base.name=${BASE_NAME}"
+              echo "${level}:org.opencontainers.image.base.digest=${BASE_DIGEST}"
             done
             echo "EOF_ANNOTATIONS"
           } >> "$GITHUB_OUTPUT"
@@ -377,6 +391,10 @@ jobs:
             SIM_TOOLS_COMMIT=${{ matrix.sim_tools_commit }}
             REVISION=${{ github.sha }}
             BUILD_RUN=${{ github.run_id }}-${{ github.run_attempt }}
+            CREATED=${{ steps.commit.outputs.created }}
+            REF_NAME=${{ matrix.ref_name }}
+            BASE_NAME=${{ matrix.base_name }}
+            BASE_DIGEST=${{ matrix.base_digest }}
             REFRESH=${{ inputs.refresh == true && github.run_id || 'none' }}
           tags: ${{ env.WRITE_REGISTRY == 'true' && format('{0}:{1}-{2}-{3}', env.CANDIDATE, github.run_id, github.run_attempt, matrix.name) || format('ns3-dev-local:{0}', matrix.name) }}
           push: ${{ env.WRITE_REGISTRY == 'true' }}
@@ -443,6 +461,9 @@ jobs:
           EXPECT_VARIANT: ${{ matrix.variant }}
           EXPECT_PATCHES: ${{ matrix.patches }}
           EXPECT_SIM_TOOLS_COMMIT: ${{ matrix.sim_tools_commit }}
+          EXPECT_REF_NAME: ${{ matrix.ref_name }}
+          EXPECT_BASE_NAME: ${{ matrix.base_name }}
+          EXPECT_BASE_DIGEST: ${{ matrix.base_digest }}
           EXPECT_REVISION: ${{ github.sha }}
           EXPECT_BUILD_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
           UNIT_SET: ${{ github.event_name == 'pull_request' && matrix.pr_unit_set || '' }}
@@ -588,6 +609,9 @@ jobs:
           EXPECT_VARIANT: ${{ matrix.variant }}
           EXPECT_PATCHES: ${{ matrix.patches }}
           EXPECT_SIM_TOOLS_COMMIT: ${{ matrix.sim_tools_commit }}
+          EXPECT_REF_NAME: ${{ matrix.ref_name }}
+          EXPECT_BASE_NAME: ${{ matrix.base_name }}
+          EXPECT_BASE_DIGEST: ${{ matrix.base_digest }}
           EXPECT_REVISION: ${{ github.sha }}
           EXPECT_BUILD_RUN: ${{ steps.pull.outputs.build_run }}
           # Pull requests only: the OS variants run the light unit group (#87),

@@ -105,9 +105,27 @@ ARG SWARM_CORE_COMMIT_LOCKED
 ARG ROUTING_BENCH_VERSION
 # name=owner/repo@<40-char commit>[:subdir],... (reusable-ns3-image.yml's form)
 ARG DEPENDENCIES
-# version (the ns-3 release), profile, base OS and licence are inherited from
-# ns3-dev; the rest describes this image.
+# The commit's time (RFC 3339, UTC), as in docker/Dockerfile; this image's own
+# versioned tag; the ns3-dev tag BASE_IMAGE was resolved from, and its digest.
+ARG CREATED=unknown
+ARG REF_NAME=local
+ARG BASE_NAME=unknown
+ARG BASE_DIGEST=unknown
+# All 14 pre-defined org.opencontainers.image keys are set here: an inherited
+# one would describe ns3-dev (#269). version is this image's (ns-3, profile and
+# module versions); the ns-3 release is in the image's NS3_VERSION. The ns-3
+# profile, base OS and patch labels are inherited from ns3-dev.
 LABEL org.opencontainers.image.source="https://github.com/swarm-routing/sim-containers" \
+      org.opencontainers.image.url="https://github.com/swarm-routing/sim-containers#the-protocol-ci-image-ns3-protocol-dev" \
+      org.opencontainers.image.documentation="https://github.com/swarm-routing/sim-containers#the-protocol-ci-image-ns3-protocol-dev" \
+      org.opencontainers.image.vendor="swarm-routing" \
+      org.opencontainers.image.authors="swarm-routing (https://github.com/swarm-routing)" \
+      org.opencontainers.image.licenses="GPL-2.0-only" \
+      org.opencontainers.image.created="${CREATED}" \
+      org.opencontainers.image.version="${REF_NAME}" \
+      org.opencontainers.image.ref.name="${REF_NAME}" \
+      org.opencontainers.image.base.name="${BASE_NAME}" \
+      org.opencontainers.image.base.digest="${BASE_DIGEST}" \
       org.opencontainers.image.revision="${REVISION}" \
       io.github.swarm-routing.build-run="${BUILD_RUN}" \
       org.opencontainers.image.title="ns3-protocol-dev" \

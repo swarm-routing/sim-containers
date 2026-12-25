@@ -96,6 +96,21 @@ fi
 grep -q -- '-Werror=shadow' "$log" || { cat "$log"; echo "FAIL: the strict build failed, but not on -Wshadow" >&2; exit 1; }
 echo "smoke: --strict-warnings judges the module's own .hpp header through ns3/"
 
+# The same for a header exported through a symlinked subdirectory
+# (model/link -> ../shared): the hook's scan must follow the link, or the
+# header gets no wrapper and goes unjudged (#60).
+lnk="$work/lnk/swarm-hello"
+mkdir -p "$work/lnk" && cp -r "$work/swarm-hello" "$lnk"
+mkdir "$lnk/shared" && ln -s ../shared "$lnk/model/link"
+printf '#pragma once\nnamespace ns3 {\ninline int SwarmHelloShadowLink(int x) { int y = x; { int y = 2; x += y; } return x + y; }\n}  // namespace ns3\n' > "$lnk/shared/swarm-hello-linked.h"
+sed -i 's|HEADER_FILES model/swarm-hello.h|HEADER_FILES model/swarm-hello.h model/link/swarm-hello-linked.h|' "$lnk/CMakeLists.txt"
+sed -i 's|#include "swarm-hello.h"|#include "swarm-hello.h"\n#include "ns3/swarm-hello-linked.h"|' "$lnk/model/swarm-hello.cc"
+if ns3-build-contrib --strict-warnings "$lnk" > "$log" 2>&1; then
+    echo "FAIL: --strict-warnings accepted a shadowed local in a header under a symlinked subdirectory" >&2; exit 1
+fi
+grep -q -- '-Werror=shadow' "$log" || { cat "$log"; echo "FAIL: the strict build failed, but not on -Wshadow" >&2; exit 1; }
+echo "smoke: --strict-warnings judges a header under a symlinked subdirectory"
+
 # A call to a [[deprecated]] function stays a warning (#167): a dependency
 # that deprecates before it removes (swarm-core's two-step policy) must not
 # break its consumers' strict builds. The declaration sits in the module's own

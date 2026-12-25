@@ -56,3 +56,25 @@ CycloneDX SBOM is attested the same way: add
 `--predicate-type https://cyclonedx.org/bom`. For a
 published number, pin an immutable `-<sha7>` tag or a digest, never a
 rolling tag.
+
+A [release](https://github.com/swarm-routing/sim-containers/releases) ships
+the image pipeline's source tarball, `SHA256SUMS`, a CycloneDX SBOM, and the
+build provenance as a Sigstore bundle for offline checks. The files carry the
+name the repository had when the release was built, and `--repo` takes that
+same name:
+
+```bash
+NAME=sim-containers   # v1.1.0 on; v1.0.0: NAME=ns3-containers
+sha256sum -c SHA256SUMS --ignore-missing
+gh attestation verify "$NAME-X.Y.Z.tar.gz" --repo "swarm-routing/$NAME" \
+  --signer-workflow swarm-routing/.github/.github/workflows/reusable-release.yml
+# offline: fetch the trusted root while online (gh attestation trusted-root > trusted_root.jsonl)
+gh attestation verify "$NAME-X.Y.Z.tar.gz" --repo "swarm-routing/$NAME" \
+  --bundle "$NAME-X.Y.Z.sigstore.json" --custom-trusted-root trusted_root.jsonl \
+  --signer-workflow swarm-routing/.github/.github/workflows/reusable-release.yml
+```
+
+The signer is the org's reusable release workflow, not this repository, so
+each command names it with `--signer-workflow`. To check the SBOM's
+attestation, add `--predicate-type https://cyclonedx.org/bom` to the online
+command; the offline bundle holds the provenance only.

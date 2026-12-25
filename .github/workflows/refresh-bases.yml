@@ -5,10 +5,13 @@ name: Refresh base digests
 # The base images are pinned by digest (golden rule 13), and a distribution
 # republishes its tag with security fixes. Once a week tools/refresh_bases.py
 # reads the digest each tag names now; when one moved, the org bot opens (or
-# updates) one PR that moves the pins, with auto-merge on (#28; maintainer
-# decisions 2026-11-01 and 2026-11-09 on #27). The PR's images build and pass
-# every test stage before it merges, and the merge's push to main rebuilds the
-# supported release only (golden rule 16). The App token is needed: a PR opened
+# updates) one PR that moves the pins (#28; maintainer decisions 2026-11-01 and
+# 2026-11-09 on #27). The PR's images build and pass every test stage before it
+# merges, and the merge's push to main rebuilds the supported release only
+# (golden rule 16). AUTO_MERGE is off for the first PR: its merge promotes new
+# digests and so proposes a new ns3-image.lock, which waits for the campaign
+# running on the current one (swarm-routing/.github#1197). Once that PR has
+# merged, a PR sets it to 'true', as decided on #27. The App token is needed: a PR opened
 # with the workflow token would start no check.
 #
 #   schedule (weekly)                  open or update the PR when a digest moved
@@ -74,13 +77,14 @@ jobs:
           app-id: ${{ secrets.BOT_APP_ID }}
           private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
           fallback-token: ${{ secrets.ORG_BOT_TOKEN }}
-      - name: Open or update the PR, auto-merge on
+      - name: Open or update the PR
         if: steps.bases.outputs.moved == 'true' && inputs.dry-run != true
         timeout-minutes: 3
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token }}
           GIT_NAME: ${{ steps.bot.outputs.git-name }}
           GIT_EMAIL: ${{ steps.bot.outputs.git-email }}
+          AUTO_MERGE: 'false'
           BRANCH: bot/refresh-bases
           TITLE: 'chore: refresh base image digests'
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -108,6 +112,7 @@ jobs:
             cat "$RUNNER_TEMP/table"
             echo
             echo "This PR builds and tests the images on the new bases; the merge rebuilds the supported release only."
+            [ "$AUTO_MERGE" = true ] || { echo; echo "**Do not merge yet:** auto-merge is off, and the merge moves the org's image lock. The maintainer or the orchestrator says when (#28)."; }
             echo
             echo "_Opened by refresh-bases.yml: ${RUN_URL}_"
           } > "$RUNNER_TEMP/body"
@@ -118,5 +123,9 @@ jobs:
                    -F body=@"$RUNNER_TEMP/body" --jq .number)
           fi
           echo "#${pr} carries the new digests" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$AUTO_MERGE" != true ]; then
+            echo "auto-merge is off (AUTO_MERGE): #${pr} waits for a person" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           gh pr merge --auto --squash "$pr" || gh pr merge --auto "$pr" \
             || echo "::warning::auto-merge could not be enabled on #${pr}"

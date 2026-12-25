@@ -127,6 +127,7 @@ and hadolint's go to the repository's code scanning alerts.
 | `container-security.yml` | `hadolint`, `trivy-config` | the Dockerfile's lint and configuration scan | no (`hadolint` fails on a warning) |
 | `licence.yml` | `headers / licence` | licence headers | yes |
 | `candidates-cleanup.yml` | | daily: deletes stale candidate images and caches | no (scheduled) |
+| `refresh-bases.yml` | | weekly: opens a PR, with auto-merge on, when a base image's tag names a new digest | no (scheduled) |
 | `org-sync.yml` | `check / org-sync` | the org-managed files match the templates | yes |
 | `pr-title.yml` | `title / title` | the PR title is a lowercase Conventional Commit | yes |
 | `review-gate.yml` | `review / coderabbit` | CodeRabbit has reviewed the PR | yes |

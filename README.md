@@ -31,7 +31,10 @@ and promotes it like any build (the rolling tags move; the `-<sha7>` pins stay).
 It starts by itself: the daily *OS refresh* workflow (`os-refresh.yml`, #218)
 scans the `latest-*` images with Trivy and dispatches the refresh when an OS
 package has a fixable vulnerability of MEDIUM or higher, at most once a day; a
-failed refresh opens an issue here.
+failed refresh opens an issue here. The base images themselves stay pinned by
+digest: the weekly *Refresh base digests* workflow (`refresh-bases.yml`, #28)
+opens a PR when a base's tag names a new digest, and merging it rebuilds the
+supported release.
 
 | Release | Base | Profiles |
 |---|---|---|

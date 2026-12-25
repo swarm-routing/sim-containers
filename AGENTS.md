@@ -32,6 +32,7 @@ tools/ns3_matrix.py               supported vs on-demand releases, base digests,
 tools/pr_tests.py                 which images and stages a PR tests (the `select` job)
 tools/pass_markers.py             promote's check: every test job passed, on one digest
 tools/cache_tags.py               which ns3-dev-cache tags the daily cleanup deletes (rule 14)
+tools/refresh_bases.py            the digests the base images' tags name now, written into the pins (refresh-bases.yml)
 tools/protocol_images.py          ns3-protocol-dev's inputs (ns3-dev latest-* digest, newest module releases), tags, build-or-skip
 tools/release/dist.sh             the release asset: the pipeline's source tarball, checked (`make dist`)
 .cz.toml, CITATION.cff            Commitizen config and the version it bumps; releases run through release.yml (the org reusable-release.yml)
@@ -44,7 +45,7 @@ test/downstream.{sh,txt}          the downstream canary (a wrapper of swarm-rout
 test/fixtures/                    swarm-hello (smoke), manet-canary (integration), profile-probe (profile), protocol-hello (protocol); GPL-2.0-only
 .trivyignore, .hadolint.yaml      accepted Dockerfile findings; hadolint settings
 .github/workflows/                publish-images.yml (build, test by digest, promote, sign; `images gate`), publish-protocol-images.yml (ns3-protocol-dev), container-security.yml,
-                                  os-refresh.yml (daily scan, dispatches publish-images' `refresh`, #218),
+                                  os-refresh.yml (daily scan, dispatches publish-images' `refresh`, #218), refresh-bases.yml (weekly PR moving the base digests, #28),
                                   pr-title.yml, release.yml, candidates-cleanup.yml, licence.yml, sync-labels.yml; org-managed: org-sync.yml,
                                   review-gate.yml, dco.yml, scorecard.yml; .github/ISSUE_TEMPLATE/ (+ image-request.yml)
 ```
@@ -153,7 +154,7 @@ Org-wide (1–9), then this repo's own.
 10. **The configure line is shared.** `docker/Dockerfile` and `build-contrib.sh` must pass identical profile flags, `--enable-examples --enable-tests --disable-werror` and module list (the Dockerfile records them in `/opt/ns-3/.swarm-configure.env`); only the contrib list, the examples/tests filter and the quality hook's cache variables (`docker/scripts/swarm-quality.cmake`, which changes only the contrib modules' targets) may differ. Drift forces a full ns-3 rebuild in every downstream job — the smoke's step-count gate catches it.
 11. **`optimized` is ns-3's `release` profile, never ns-3's `optimized`** (`-march=native` makes an image SIGILL on another CPU).
 12. **CI consumes `debug`/`sanitized`, never `optimized`.** Asserts catch real bugs (AntHocNet #123).
-13. **Pinned inputs.** The base image by digest; actions by SHA. A published number pins the immutable `:<ver>-<profile>-<sha7>` tag, not the rolling one.
+13. **Pinned inputs.** The base image by digest (moved only by a PR: `refresh-bases.yml` opens it weekly when a tag moved, with auto-merge on, #28); actions by SHA. A published number pins the immutable `:<ver>-<profile>-<sha7>` tag, not the rolling one.
 14. **One buildx cache scope per version x base x profile** (x variant: the patched one's scope ends in `-patched`; `mode=max`, registry cache in `ns3-dev-cache`); only the supported release's scopes are kept: `candidates-cleanup.yml` deletes every other release's cache tags daily (`tools/cache_tags.py`, the supported release read as `tools/ns3_matrix.py` reads it; maintainer decision 2026-11-13, #146). The scope an on-demand build of an older release writes is deleted by the next cleanup, with no grace period. A tag that is not `<ver>-<base>-<profile>` is kept and reported; nothing is deleted when the supported release cannot be determined or the package has no scope of it.
 15. **The version list is generated, never typed.** `tools/ns3_matrix.py` reads upstream tags; a hand-pinned version would silently stop following ns-3's supported release.
 16. **Automatic pipelines build only the release ns-3 supports** (its latest; the generator's default). Older releases are history: never rebuild them as a side effect; the `versions` input is a deliberate, manual, on-demand build.

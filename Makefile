@@ -21,13 +21,15 @@ help: ## list the targets
 build: ## build what this repo ships
 	docker buildx build --load $(if $(PLATFORM),--platform $(PLATFORM)) -f $(DOCKERFILE) $(BUILD_ARGS) -t local/$(notdir $(CURDIR)):dev .
 
-test: ## the fast tests CI runs on every PR
+test: ## the fast tests CI runs on every PR; with no docker daemon the image steps are a SKIP line
 	python3 -m unittest discover -s tools
-	$(MAKE) build
-	test/run.sh local/$(notdir $(CURDIR)):dev
+	test/downstream.sh --check
+	@if docker info > /dev/null 2>&1; then $(MAKE) build && test/run.sh local/$(notdir $(CURDIR)):dev; \
+	else echo "SKIP (no docker daemon): make build, test/run.sh; the PR's publish-images run covers them"; fi
 
-lint: ## static checks, no changes
-	shellcheck $$(git ls-files "*.sh") && actionlint
+lint: ## static checks, no changes; a linter that is not installed is a SKIP line
+	@run() { if command -v "$$1" > /dev/null; then echo "$$1"; "$$@"; else echo "SKIP ($$1 not installed): the PR's CI runs it"; fi; }; \
+	run shellcheck $$(git ls-files "*.sh") && run actionlint && run hadolint docker/Dockerfile
 
 format: ## apply the formatters
 	@echo "make format: nothing to do in this repo (kind container)"

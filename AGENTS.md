@@ -57,13 +57,17 @@ in detail, read its line in [`docs/layout.md`](docs/layout.md).
 The step-by-step version for people (prerequisites, every command, the CI
 map, troubleshooting) is [`docs/development.md`](docs/development.md).
 
+Before every push run `make check`: everything below that this machine can
+run. With no docker daemon it skips the image build and `test/run.sh`, and it
+skips a linter that is not installed; each skip prints a `SKIP (reason)` line.
+
 ```bash
 python3 -m unittest discover -s tools                               # matrix generator
 docker build -f docker/Dockerfile --build-arg NS3_VERSION=3.48 \
     --build-arg BUILD_PROFILE=debug -t ns3-dev:3.48-debug .        # ~8-15 min on 4 cores
 EXPECT_VERSION=3.48 EXPECT_PROFILE=debug EXPECT_OS=ubuntu \
     test/run.sh ns3-dev:3.48-debug                                 # every test stage, as CI runs them
-test/downstream.sh --check                                         # the consumer list parses (no docker; swarm-routing/.github checked out next to this repo, or ORG_TOOLS_DIR)
+test/downstream.sh --check                                         # the consumer list parses (no docker; swarm-routing/.github from ORG_TOOLS_DIR, ../.github or a cached clone)
 test/downstream.sh ns3-dev:3.48-debug                              # every org module builds and passes on the image (latest-* gate)
 hadolint docker/Dockerfile                                       # reads .hadolint.yaml; exit 0 required
 shellcheck docker/scripts/build-contrib.sh test/*.sh
@@ -398,7 +402,7 @@ chat, not the record.
 
 | You want to… | Go to |
 |--------------|-------|
-| Add an ns-3 version | nothing: the weekly run picks up a new upstream release (`tools/ns3_matrix.py`); an older one is built on demand with `workflow_dispatch` `versions` |
+| Add an ns-3 version | nothing: the daily run picks up a new upstream release or patch tag (`tools/ns3_matrix.py`); an older one is built on demand with `workflow_dispatch` `versions` |
 | Change what a release gets, a base image digest, or add a profile | `tools/ns3_matrix.py` (+ its test) and the `Dockerfile` profile `case` |
 | Handle an image request (another distro, compiler, version) | the *Image request* form's issue; supported set and its reasons in README "Need another distribution…" and #19. The org's forms in `.github/ISSUE_TEMPLATE/` are org-sync items (`forms = true`; swarm-routing/.github#318) |
 | Add or bump an ns-3 patch in the patched variant | `PATCHES` / `SIM_TOOLS_COMMIT` in `tools/ns3_matrix.py` (+ its test) and the patch's proof in `test/patches.sh` (rule 19, ADR-0002) |

@@ -335,6 +335,15 @@ class MissingOnly(unittest.TestCase):
         mx, _ = self.missing_only(self.REQUIRED | {"3.49"})
         self.assertEqual(mx, [])
 
+    def test_a_new_patch_tag_selects_exactly_that_release(self):
+        # The daily run (#31): 3.49 is published in full, upstream tags 3.49.1.
+        have = self.REQUIRED | {"3.49"}
+        with mock.patch.object(m, "published", lambda image, tag: tag in have):
+            mx = run(LS_REMOTE + ["x\trefs/tags/ns-3.49.1"], "--missing-only")
+        self.assertEqual({e["version"] for e in mx}, {"3.49.1"})
+        self.assertEqual({m.own_tag(e) for e in mx if not e["experimental"]},
+                         {t.replace("3.49-", "3.49.1-") for t in self.REQUIRED})
+
     def test_summary_names_the_missing_images(self):
         with tempfile.TemporaryDirectory() as d:
             path = os.path.join(d, "summary.md")

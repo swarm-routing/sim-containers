@@ -76,7 +76,7 @@ name: Publish images
 #                                                      group's base, merge_group.base_sha), but
 #                                                      every image runs its full unit group
 #                                                      (golden rule 17: `light` is PR-only)
-#   schedule (weekly)                                  supported release, only while a required image
+#   schedule (daily, #31)                              supported release, only while a required image
 #                                                      of it has no versioned tag yet (--missing-only,
 #                                                      #149); the summary names the missing ones
 #   workflow_dispatch                                  `versions` (any release, on demand), else
@@ -101,7 +101,7 @@ name: Publish images
 # version x os x profile (`mode=max`), outside the 10 GB Actions cache. main
 # and same-repo PRs write it and push candidates; fork PRs only read.
 # Each clean run deletes its own candidates (the `discard` job, PRs included);
-# every pipeline on main starts by sweeping the leftovers older than 2 days,
+# every push or dispatch on main starts by sweeping the leftovers older than 2 days,
 # the cache's untagged versions and the cache tags of unsupported releases
 # (the `sweep` job: candidates-cleanup.yml, also daily). The only
 # workflow artifacts are one-line digest/pass markers, kept 2 days (the
@@ -118,7 +118,7 @@ on:
   pull_request:
   merge_group:  # the merge queue runs the required checks on each group (swarm-routing/.github#130)
   schedule:
-    - cron: '17 3 * * 1'   # Mondays 03:17 UTC: pick up new ns-3 releases
+    - cron: '17 3 * * *'   # daily 03:17 UTC: pick up a new ns-3 release or patch tag (#31)
   workflow_dispatch:
     inputs:
       versions:
@@ -149,12 +149,13 @@ env:
 
 jobs:
   # Development images go after 2 days (swarm-routing/.github#370, #152): every
-  # pipeline on main (push, schedule, dispatch) first sweeps the candidates
+  # pipeline on main (push, dispatch) first sweeps the candidates
   # older than that and the cache's untagged versions. A run's own candidates
-  # are younger, so the sweep never touches them; PRs and merge groups skip it.
+  # are younger, so the sweep never touches them; PRs and merge groups skip it,
+  # and so does the daily schedule: candidates-cleanup.yml has its own (#31).
   sweep:
     name: sweep candidates older than 2 days
-    if: github.event_name != 'pull_request' && github.event_name != 'merge_group' && github.ref == 'refs/heads/main'
+    if: contains(fromJSON('["push","workflow_dispatch"]'), github.event_name) && github.ref == 'refs/heads/main'
     permissions:
       contents: read
       packages: write
@@ -1183,9 +1184,15 @@ jobs:
           n=0; refused=()
           while read -r id name; do
             grep -qxF "$name" doomed || continue
-            if gh api -X DELETE "${base}/${id}" > /dev/null 2>&1; then n=$((n + 1)); else refused+=("$id"); fi
+            # stderr is gh's "gh: <GitHub's message> (HTTP <status>)" (#283)
+            if why=$(gh api -X DELETE "${base}/${id}" 2>&1 > /dev/null); then
+              n=$((n + 1))
+            else
+              refused+=("$id"); echo "refused: version ${id} (${name}): ${why}"
+            fi
           done < versions
-          echo "discarded ${n} candidate versions of this run ($(wc -l < doomed) digests)" >> "$GITHUB_STEP_SUMMARY"
+          total=$(sort -u doomed | wc -l)
+          echo "candidate versions of this run: ${total} digests, ${n} deleted, ${#refused[@]} refused, $((total - n - ${#refused[@]})) skipped (not in the package)" | tee -a "$GITHUB_STEP_SUMMARY"
           # GHCR refuses to delete a package's last version, and only that one
           # may be refused: anything else is a real failure.
           if [ "${#refused[@]}" -gt 0 ]; then

@@ -22,8 +22,9 @@ release only (no maintenance branches, no backports; fixes arrive as a new
 release or, rarely, a point release such as 3.46.1). So the automatic
 pipelines build **the latest ns-3 release** only, read from upstream's tags by
 [`tools/ns3_matrix.py`](tools/ns3_matrix.py): a new release is picked up
-within a week, and every image change or OS security refresh (#27) rebuilds
-it alone. Follow it with the `latest-*` tags. An OS security refresh is the
+within a day, patch releases included (ns-3 has no security advisory feed: a
+fix arrives as a patch tag), and every image change or OS security refresh
+(#27) rebuilds it alone. Follow it with the `latest-*` tags. An OS security refresh is the
 *Publish images* workflow dispatched with `refresh: true`: it rebuilds the
 supported release only, with its OS-package layer rerun (`REFRESH=<run id>`)
 so the distribution's fixes since the base digest are installed, then tests

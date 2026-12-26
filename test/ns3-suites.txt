@@ -40,18 +40,14 @@ run-first ns3-tcp-cubic wifi-mac-ofdma wifi-gcr wifi-channel-settings wifi-mlo t
 # must list every module of the group exactly once (tools/ns3_matrix.py
 # --check-suites, and test/unit.sh at run time).
 #
-# Sanitized, ns-3.49, measured in #89's run: the stages but unit take 712 s,
-# the unit stage 2475 s (test libraries 509 s, test.py 1963 s). test.py's wall
-# time is one suite: ns3-tcp-cubic (internet) runs 1936 s alone under
-# ASan+UBSan, while the other 212 suites (5022 s in all) share the other three
-# cores beside it. No unit shard can finish below that suite: an internet
-# shard would still take about 36 min, for about 23 more runner-minutes. So
-# the unit stage stays one job and only the other stages move out. With
-# ns3-tcp-cubic deferred to main on pull requests (#97's run 42914844852) the
-# unit job still took 2870 s (test libraries 657 s, test.py 2181 s, whose
-# floor is now wifi-mac-ofdma at 1442 s) and the other stages 763 s, on a
-# runner about 1.7x slower than #89's: in one job the two would far exceed
-# 25 min on any runner, so the split stays.
+# Sanitized, ns-3.49: the stages but unit take 10-15 min, so they run beside
+# the unit stage. On a slow runner its 212 pull-request suites (about 7,200 s
+# in all) fill four cores for 30 min, over the pull-request target (25 min
+# median, 30 min p90; #86) whatever their order, hence two shards: wifi (51
+# suites, 3302 s on a 4-core machine, wall time 1128 s, which is
+# wifi-mac-ofdma) and the other nine modules (161 suites, 812 s, wall time
+# 311 s). On main the second shard also runs ns3-tcp-cubic, which sets the
+# wall time there with or without the split.
 split sanitized 2
 shard full 1/2 wifi
 shard full 2/2 core network internet mobility propagation aodv olsr dsdv mesh

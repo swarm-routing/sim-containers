@@ -308,13 +308,13 @@ only when every job of the image passed (`tools/pass_markers.py`).
 `test/run.sh` with no option still runs everything, as local runs, fork PRs
 and on-demand builds do.
 
-Today only `sanitized` is split, as `split sanitized 1`: the stages but unit
-(712 s in #89's run) run beside the unit stage (2475 s). The unit stage stays
-one job because its wall time is one suite. `ns3-tcp-cubic` (internet) takes
-1936 s under ASan+UBSan, and the other 212 suites (5022 s of suite time) fit
-on the remaining three cores beside it. No shard split can finish below that
-suite, and an internet-only shard would save about 6 more minutes for about
-23 more runner-minutes.
+Today only `sanitized` is split, as `split sanitized 2`: the stages but unit
+in one job, the `wifi` suites in a second and the other nine modules' suites
+in a third. In one job, the 212 suites a pull request runs fill a slow
+runner's four cores for about 30 minutes, over the target for pull requests
+(25 min median, 30 min p90). `main` gains no time from it: `ns3-tcp-cubic`
+(internet) takes 24 minutes or more under ASan+UBSan there and sets the wall
+time by itself.
 
 **Pull requests run a smaller unit set (#87).** On a pull request the
 Debian, slim and Alpine images run the `light` group: they differ from

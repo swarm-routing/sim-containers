@@ -141,6 +141,35 @@ class Main(unittest.TestCase):
         self.assertEqual(self.run_main(ask, Registry({TAGS[1]: OLD}))[0], pt.NO_PIN)
         self.assertEqual(self.run_main(ask, Registry(error="eec083e$"))[0], 2)
 
+    def test_only_the_manifests_own_not_found_is_an_absent_tag(self):
+        ask = ["pinned", "--image", IMAGE, "--digest", NEW, "3.49-optimized"]
+        ref = f"{IMAGE}:{TAGS[1]}"
+        for text in ("ERROR: failed to do request: lookup ghcr.io: host not found",
+                     "ERROR: error getting credentials: executable file not found in $PATH",
+                     f"ERROR: failed to authorize {ref}: not found",
+                     f"ERROR: {ref}-r1-1: not found", ""):
+            reg = Registry()
+
+            def broken(cmd, *args, reg=reg, text=text):
+                if cmd == "inspect" and args[2] == "{{json .Manifest}}":
+                    return 1, "", text
+                return reg(cmd, *args)
+            with self.subTest(stderr=text):
+                self.assertEqual(self.run_main(ask, broken)[0], 2)
+                with self.assertRaisesRegex(pt.PromoteError, "cannot tell whether"):
+                    promote(broken)
+                self.assertEqual(reg.created, [])
+
+    def test_unexpected_inspect_output_is_an_error(self):
+        ask = ["pinned", "--image", IMAGE, "--digest", NEW, "3.49-optimized"]
+        for fmt in ("{{json .Manifest}}", "{{json .Image}}"):
+            for text in ("", "null", "[]", "{}", '{"digest": null}', '{"digest": "latest"}', '{"config": 1}'):
+                def odd(cmd, *args, fmt=fmt, text=text):
+                    return (0, text, "") if args[2] == fmt else Registry({TAGS[1]: NEW})(cmd, *args)
+                with self.subTest(fmt=fmt, output=text):
+                    rc, _, err = self.run_main(ask, odd)
+                    self.assertEqual((rc, err.startswith("::error::")), (2, True))
+
     def test_a_docker_timeout_is_an_error_not_a_missing_pin(self):
         ask = ["pinned", "--image", IMAGE, "--digest", NEW, "3.49-optimized"]
         for e in (subprocess.TimeoutExpired("docker", 300), FileNotFoundError("docker")):

@@ -58,23 +58,36 @@ def docker(*args):
 
 
 def digest_of(ref, run=docker):
-    """The digest a reference names, None when the registry confirms it absent."""
+    """The digest a reference names, None when the registry confirms it absent.
+
+    Only buildx's answer for exactly this manifest counts as absent; "not found"
+    in any other error (a host, a token, a credential helper) does not."""
     rc, out, err = run("inspect", ref, "--format", "{{json .Manifest}}")
     if rc == 0:
-        return json.loads(out)["digest"]
-    if re.search(r"not found|manifest unknown", err, re.I):
+        return read(ref, out, lambda manifest: re.fullmatch(r"sha256:[0-9a-f]{64}", manifest["digest"])[0])
+    if err.strip().split("\n")[-1] == f"ERROR: {ref}: not found":
         return None
     raise PromoteError(f"cannot tell whether {ref} exists: {err.strip()}")
+
+
+def read(ref, out, pick):
+    """pick(the JSON an inspect printed); output of another shape is an error."""
+    try:
+        return pick(json.loads(out))
+    except (ValueError, LookupError, TypeError, AttributeError, StopIteration) as e:
+        raise PromoteError(f"unexpected inspect output for {ref}: {e!r}") from e
 
 
 def labels_of(ref, run=docker):
     rc, out, err = run("inspect", ref, "--format", "{{json .Image}}")
     if rc != 0:
         raise PromoteError(f"cannot inspect {ref}: {err.strip()}")
-    img = json.loads(out)
-    if "config" not in img:  # an index: one config per platform, same labels
-        img = next(iter(img.values()))
-    return (img.get("config") or {}).get("Labels") or {}
+
+    def labels(img):
+        if "config" not in img:  # an index: one config per platform, same labels
+            img = next(iter(img.values()))
+        return dict((img.get("config") or {}).get("Labels") or {})
+    return read(ref, out, labels)
 
 
 def run_suffix(labels, ref):

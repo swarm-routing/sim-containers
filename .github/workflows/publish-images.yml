@@ -76,9 +76,10 @@ name: Publish images
 #                                                      group's base, merge_group.base_sha), but
 #                                                      every image runs its full unit group
 #                                                      (golden rule 17: `light` is PR-only)
-#   schedule (weekly)                                  supported release, only while a required image
+#   workflow_dispatch missing-only: true               supported release, only while a required image
 #                                                      of it has no versioned tag yet (--missing-only,
-#                                                      #149); the summary names the missing ones
+#                                                      #149); the summary names the missing ones;
+#                                                      dispatched by check-upstream.yml (daily, #31)
 #   workflow_dispatch                                  `versions` (any release, on demand), else
 #                                                      the supported release; promote on main
 #   workflow_dispatch refresh: true                    OS security refresh (#29): the supported
@@ -117,8 +118,6 @@ on:
     paths: ['docker/**', 'test/**', 'tools/**', '.github/workflows/publish-images.yml']
   pull_request:
   merge_group:  # the merge queue runs the required checks on each group (swarm-routing/.github#130)
-  schedule:
-    - cron: '17 3 * * 1'   # Mondays 03:17 UTC: pick up new ns-3 releases
   workflow_dispatch:
     inputs:
       versions:
@@ -127,6 +126,11 @@ on:
         default: ''
       refresh:
         description: 'OS security refresh: rebuild the supported release with fresh OS packages (REFRESH=<run id>, --tier latest)'
+        required: false
+        type: boolean
+        default: false
+      missing-only:
+        description: 'Build only a release with a required image not published yet (check-upstream.yml sets it)'
         required: false
         type: boolean
         default: false
@@ -149,7 +153,7 @@ env:
 
 jobs:
   # Development images go after 2 days (swarm-routing/.github#370, #152): every
-  # pipeline on main (push, schedule, dispatch) first sweeps the candidates
+  # pipeline on main (push, dispatch) first sweeps the candidates
   # older than that and the cache's untagged versions. A run's own candidates
   # are younger, so the sweep never touches them; PRs and merge groups skip it.
   sweep:
@@ -274,7 +278,7 @@ jobs:
         env:
           VERSIONS: ${{ inputs.versions }}
           REFRESH: ${{ inputs.refresh == true }}
-          MISSING_ONLY: ${{ github.event_name == 'schedule' }}
+          MISSING_ONLY: ${{ inputs.missing-only == true }}
           IMAGES: ${{ steps.changes.outputs.images }}
         run: |
           args=(--sha "$GITHUB_SHA" --image "$IMAGE")
@@ -1186,9 +1190,15 @@ jobs:
           n=0; refused=()
           while read -r id name; do
             grep -qxF "$name" doomed || continue
-            if gh api -X DELETE "${base}/${id}" > /dev/null 2>&1; then n=$((n + 1)); else refused+=("$id"); fi
+            # stderr is gh's "gh: <GitHub's message> (HTTP <status>)" (#283)
+            if why=$(gh api -X DELETE "${base}/${id}" 2>&1 > /dev/null); then
+              n=$((n + 1))
+            else
+              refused+=("$id"); echo "refused: version ${id} (${name}): ${why}"
+            fi
           done < versions
-          echo "discarded ${n} candidate versions of this run ($(wc -l < doomed) digests)" >> "$GITHUB_STEP_SUMMARY"
+          total=$(sort -u doomed | wc -l)
+          echo "candidate versions of this run: ${total} digests, ${n} deleted, ${#refused[@]} refused, $((total - n - ${#refused[@]})) skipped (not in the package)" | tee -a "$GITHUB_STEP_SUMMARY"
           # GHCR refuses to delete a package's last version, and only that one
           # may be refused: anything else is a real failure.
           if [ "${#refused[@]}" -gt 0 ]; then

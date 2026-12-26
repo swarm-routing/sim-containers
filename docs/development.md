@@ -35,8 +35,8 @@ cd sim-containers
 ```
 
 There are no submodules. `test/downstream.sh --check` reads a script from
-swarm-routing/.github: clone that next to this repository, or set
-`ORG_TOOLS_DIR` to a checkout of it.
+swarm-routing/.github: from `ORG_TOOLS_DIR`, else from a clone next to this
+repository, else from the cached clone `make org-tools` keeps.
 
 ## Dependencies
 
@@ -73,8 +73,8 @@ slim, Alpine); the README's "Building the images" lists the arguments.
 | every test stage on one image (labels, security, structure, profile, smoke, integration, patches, unit) | `EXPECT_VERSION=3.48 EXPECT_PROFILE=debug EXPECT_OS=ubuntu EXPECT_VARIANT=stock test/run.sh ns3-dev:3.48-debug` | `test <image>` jobs, then `images gate` |
 | one or more stages | `test/run.sh --stages structure,smoke <image>` | same |
 | the tools' tests, a build and every stage | `make test` | |
-| the downstream list parses | `ORG_TOOLS_DIR=../.github test/downstream.sh --check` | `downstream canary` |
-| every org module builds and passes on an image | `ORG_TOOLS_DIR=../.github test/downstream.sh ns3-dev:3.48-debug` | `downstream canary` (gates the `latest-*` tags) |
+| the downstream list parses | `test/downstream.sh --check` | `downstream canary` |
+| every org module builds and passes on an image | `test/downstream.sh ns3-dev:3.48-debug` | `downstream canary` (gates the `latest-*` tags) |
 
 `test/run.sh` is meant for an image built from the same commit: CI tests
 each candidate by digest before tagging it. Pointed at an older published
@@ -108,12 +108,21 @@ is no `.devcontainer/`.
 ## Lint and format
 
 ```bash
-make lint                                   # shellcheck on every .sh, then actionlint
+make lint                                   # shellcheck on every .sh, actionlint, hadolint
 docker run --rm -i -v "$PWD/.hadolint.yaml:/.hadolint.yaml:ro" hadolint/hadolint < docker/Dockerfile   # the hadolint job, with its config
 make headers                                # licence headers (fetches the org tools)
 make org-sync-check
 make check                                  # lint, test (builds an image), headers, org-sync
 ```
+
+Run `make check` before every push. With no docker daemon (a cloud session,
+for example) it skips the image build and `test/run.sh`, and it skips a
+linter that is not installed. Each skip prints a `SKIP (reason)` line and does
+not fail the target. The PR's own CI runs shellcheck and hadolint on every
+change, and the image build and `test/run.sh` only when the change touches
+`docker/`, `test/`, `tools/` or `publish-images.yml`. No CI job runs
+actionlint: have it installed when you change a workflow. The downstream
+canary is not part of `make check`: that is `test/downstream.sh <image>`.
 
 `container-security.yml` also runs a Trivy configuration scan; its findings
 and hadolint's go to the repository's code scanning alerts.
@@ -126,6 +135,7 @@ and hadolint's go to the repository's code scanning alerts.
 | `publish-images.yml` | `downstream canary` | the org's modules build and pass on the Ubuntu debug candidate | no on a PR; gates `latest-*` on `main` |
 | `container-security.yml` | `hadolint`, `trivy-config` | the Dockerfile's lint and configuration scan | no (`hadolint` fails on a warning) |
 | `licence.yml` | `headers / licence` | licence headers | yes |
+| `check-upstream.yml` | | daily: dispatches an image build when an ns-3 release is not published in full | no (scheduled) |
 | `candidates-cleanup.yml` | | daily: deletes stale candidate images and caches | no (scheduled) |
 | `org-sync.yml` | `check / org-sync` | the org-managed files match the templates | yes |
 | `pr-title.yml` | `title / title` | the PR title is a lowercase Conventional Commit | yes |
@@ -159,8 +169,8 @@ by `publish-images.yml`, each under a rolling tag and an immutable
   copy of the Dockerfile with the proxy's CA added; never commit that layer.
 - **The build is very slow or fails with an exec format error on Apple
   silicon.** The images are `linux/amd64`; Docker emulates it.
-- **`test/downstream.sh` says a script is not found.** Clone
-  swarm-routing/.github next to this repository or set `ORG_TOOLS_DIR`.
+- **`test/downstream.sh` says a script is not found.** `ORG_TOOLS_DIR`
+  names a directory that is not a checkout of swarm-routing/.github.
 - **You need another distribution, compiler or ns-3 version.** Open an
   *Image request* issue (README "Need another distribution, version or
   compiler?").

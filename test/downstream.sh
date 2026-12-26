@@ -25,8 +25,9 @@
 # dry run also runs on its consumers, so the two checks share one code path;
 # its header documents the list's columns, the Ubuntu-debug-only rule, the
 # budget (DOWNSTREAM_BUDGET) and DOWNSTREAM_FAILED. It is found at
-# ORG_TOOLS_DIR (the workflow checks swarm-routing/.github out there), else
-# ../.github next to this checkout.
+# ORG_TOOLS_DIR (the workflow checks swarm-routing/.github out there), else in
+# ../.github next to this checkout, else in the clone `make org-tools` keeps at
+# the commit .github/org-sync.lock pins.
 set -euo pipefail
 
 # One argument: the org script would take a second one as its list, past the
@@ -38,6 +39,10 @@ set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
 org=${ORG_TOOLS_DIR:-$repo/../.github}
+if [ -z "${ORG_TOOLS_DIR:-}" ] && [ ! -f "$org/tools/downstream/downstream.sh" ]; then
+    org=${ORG_DIR:-$HOME/.cache/swarm-routing/dotgithub}
+    make -s -C "$repo" org-tools ORG_DIR="$org" >&2
+fi
 script=$org/tools/downstream/downstream.sh
 [ -f "$script" ] || {
     echo "downstream: $script not found: check swarm-routing/.github out next to this repository, or set ORG_TOOLS_DIR" >&2

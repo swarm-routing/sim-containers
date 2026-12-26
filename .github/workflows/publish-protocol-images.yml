@@ -374,10 +374,16 @@ jobs:
           } > doomed
           base="/orgs/${ORG}/packages/container/ns3-dev-ci/versions"
           gh api --paginate "${base}?per_page=100" --jq '.[] | "\(.id) \(.name)"' > versions
-          n=0
+          n=0; refused=0
           while read -r id name; do
             grep -qxF "$name" doomed || continue
-            gh api -X DELETE "${base}/${id}" > /dev/null 2>&1 && n=$((n + 1)) \
-              || echo "::warning::could not delete candidate version ${id} (candidates-cleanup takes it later)"
+            # stderr is gh's "gh: <GitHub's message> (HTTP <status>)" (#283)
+            if why=$(gh api -X DELETE "${base}/${id}" 2>&1 > /dev/null); then
+              n=$((n + 1))
+            else
+              refused=$((refused + 1))
+              echo "::warning::could not delete candidate version ${id} (${name}): ${why} (candidates-cleanup takes it later)"
+            fi
           done < versions
-          echo "discarded ${n} candidate versions" >> "$GITHUB_STEP_SUMMARY"
+          total=$(sort -u doomed | wc -l)
+          echo "candidate versions: ${total} digests, ${n} deleted, ${refused} refused, $((total - n - refused)) skipped (not in the package)" >> "$GITHUB_STEP_SUMMARY"

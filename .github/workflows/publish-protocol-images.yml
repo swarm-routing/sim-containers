@@ -14,9 +14,10 @@ name: Publish protocol images
 # vX.Y.Z tag of its repository and the commit it names. An image is built
 # only when its versioned tag is missing or was built from other inputs, so
 #
-#   workflow_run   after every successful Publish images run on main: a new
-#                  ns3-dev digest (new ns-3 release, image change, OS
-#                  refresh) rebuilds both profiles; an unchanged one, nothing
+#   workflow_run   after every Publish images run on main that succeeded or
+#                  failed (#375): a new ns3-dev digest (new ns-3 release,
+#                  image change, OS refresh) rebuilds both profiles; an
+#                  unchanged one, nothing
 #   schedule       daily: a new swarm-core or sim-tools release rebuilds
 #   dispatch       `force` rebuilds what is up to date; `ns3-version` builds
 #                  an older release on demand (no latest-* move, rule 16)
@@ -80,11 +81,13 @@ env:
 jobs:
   resolve:
     name: resolve the inputs
-    # After Publish images: only a successful run of this repository's main
-    # (push, schedule or dispatch), never one of a pull request.
+    # After Publish images: only a run of this repository's main (push,
+    # schedule or dispatch), never one of a pull request. A failed run counts
+    # too: it may have moved latest-* before a later job (lock-bump) failed
+    # (#375); when it moved nothing, the inputs are unchanged.
     if: >-
       ${{ github.event_name != 'workflow_run'
-          || (github.event.workflow_run.conclusion == 'success'
+          || (contains(fromJSON('["success","failure"]'), github.event.workflow_run.conclusion)
               && github.event.workflow_run.head_repository.full_name == github.repository
               && github.event.workflow_run.event != 'pull_request') }}
     runs-on: ubuntu-latest

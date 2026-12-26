@@ -52,4 +52,6 @@ run-first ns3-tcp-cubic wifi-mac-ofdma wifi-gcr wifi-channel-settings wifi-mlo t
 # floor is now wifi-mac-ofdma at 1442 s) and the other stages 763 s, on a
 # runner about 1.7x slower than #89's: in one job the two would far exceed
 # 25 min on any runner, so the split stays.
-split sanitized 1
+split sanitized 2
+shard full 1/2 wifi
+shard full 2/2 core network internet mobility propagation aodv olsr dsdv mesh

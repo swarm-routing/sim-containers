@@ -57,9 +57,13 @@ in detail, read its line in [`docs/layout.md`](docs/layout.md).
 The step-by-step version for people (prerequisites, every command, the CI
 map, troubleshooting) is [`docs/development.md`](docs/development.md).
 
-Before every push run `make check`: everything below that this machine can
-run. With no docker daemon it skips the image build and `test/run.sh`, and it
-skips a linter that is not installed; each skip prints a `SKIP (reason)` line.
+Before every push run `make check`: the linters, the tools' tests,
+`test/downstream.sh --check`, one image build (the Dockerfile's default
+release and profile) with `test/run.sh`, licence headers and org-sync; not the
+downstream canary (`test/downstream.sh <image>`). With no docker daemon it
+skips the build and `test/run.sh`, and it skips a linter that is not
+installed; each skip prints a `SKIP (reason)` line. No CI job runs
+actionlint: have it installed when you change a workflow.
 
 ```bash
 python3 -m unittest discover -s tools                               # matrix generator

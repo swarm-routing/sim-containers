@@ -134,8 +134,10 @@ on:
 permissions:
   contents: read
 
+# The daily check has a group of its own: a group keeps one waiting run, so in
+# main's group it would cancel a merged change's run that waits for its turn.
 concurrency:
-  group: images-${{ github.ref }}
+  group: images-${{ github.ref }}${{ github.event_name == 'schedule' && '-daily' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -165,6 +167,9 @@ jobs:
     name: resolve the ns-3 release(s)
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read   # the daily check looks for another run on main
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
       tests: ${{ steps.m.outputs.tests }}
@@ -190,8 +195,19 @@ jobs:
           EVENT: ${{ github.event_name }}
           # A merge group has no pull_request: it diffs against the group's base.
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           images=true
+          # The daily check leaves the day to another run on main in progress:
+          # two builds of the same commit would race for the same tags.
+          if [ "$EVENT" = schedule ]; then
+            busy=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/publish-images.yml/runs?branch=main&per_page=30" \
+              --jq ".workflow_runs[] | select(.status != \"completed\" and .id != $GITHUB_RUN_ID) | .html_url")
+            if [ -n "$busy" ]; then
+              printf 'Daily check left to the run(s) on main in progress:\n%s\n' "$busy" | tee -a "$GITHUB_STEP_SUMMARY"
+              images=false
+            fi
+          fi
           if [ "$EVENT" = pull_request ] || [ "$EVENT" = merge_group ]; then
             # --no-renames: a file moved out of an image path counts by its old name too.
             files=$(git diff --name-only --no-renames "$BASE" HEAD)
@@ -286,7 +302,7 @@ jobs:
             matrix=$(python3 tools/ns3_matrix.py "${args[@]}")
           else
             matrix='{"include": []}'
-            echo "no image path changed: nothing to build" >> "$GITHUB_STEP_SUMMARY"
+            [ "$MISSING_ONLY" = true ] || echo "no image path changed: nothing to build" >> "$GITHUB_STEP_SUMMARY"
           fi
           count=$(printf '%s' "$matrix" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["include"]))')
           # One test job per image and test part (#86): split images get several.

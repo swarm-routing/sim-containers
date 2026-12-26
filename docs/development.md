@@ -118,7 +118,9 @@ make check                                  # lint, test (builds an image), head
 Run `make check` before every push. With no docker daemon (a cloud session,
 for example) it skips the image build and `test/run.sh`, and it skips a
 linter that is not installed. Each skip prints a `SKIP (reason)` line and does
-not fail the target; the PR's own CI runs every one of them.
+not fail the target. The PR's own CI runs them all but actionlint, which no CI
+job runs: have it installed when you change a workflow. The downstream canary
+is not part of `make check`: that is `test/downstream.sh <image>`.
 
 `container-security.yml` also runs a Trivy configuration scan; its findings
 and hadolint's go to the repository's code scanning alerts.

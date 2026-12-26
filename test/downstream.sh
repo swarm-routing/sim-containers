@@ -17,8 +17,8 @@
 # The list's `gate` column is this script's own: `gating` or `advisory`
 # (#215). An advisory consumer is built and tested like any other, but its
 # failure alone passes (exit 0, a warning); DOWNSTREAM_FAILED then gets its
-# line with the reason marked `advisory:`. Any failure that names no consumer
-# (a clone, docker) still fails.
+# line with the reason marked `advisory:`. A failure that names no consumer
+# (a clone, docker) and a run that was cut short still fail.
 #
 # The work is swarm-routing/.github's tools/downstream/downstream.sh (moved
 # there from here, swarm-routing/.github#482), the script a library's release
@@ -28,6 +28,13 @@
 # ORG_TOOLS_DIR (the workflow checks swarm-routing/.github out there), else
 # ../.github next to this checkout.
 set -euo pipefail
+
+# One argument: the org script would take a second one as its list, past the
+# gate column's check below. Another list is DOWNSTREAM_FILE.
+[ $# -eq 1 ] || {
+    echo "usage: $0 <image-ref> | --check (another list: DOWNSTREAM_FILE=LIST)" >&2
+    exit 2
+}
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
 org=${ORG_TOOLS_DIR:-$repo/../.github}
@@ -79,6 +86,8 @@ while read -r name src reason; do
     fi
     echo "$name $src $reason" >> "$failed"
 done < "$DOWNSTREAM_FAILED"
-# Only advisory consumers failed: the canary passes.
-if [ "$rc" -ne 0 ] && [ "$gating" -eq 0 ] && [ -s "$DOWNSTREAM_FAILED" ]; then rc=0; fi
+# Only advisory consumers failed: the canary passes. The org script ends with
+# 1 when consumers failed; any other status (143: terminated) means that it
+# stopped early, perhaps before a gating consumer ran, and stays a failure.
+if [ "$rc" -eq 1 ] && [ "$gating" -eq 0 ] && [ -s "$DOWNSTREAM_FAILED" ]; then rc=0; fi
 exit "$rc"

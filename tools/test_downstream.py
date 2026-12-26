@@ -41,12 +41,13 @@ class Downstream(unittest.TestCase):
         with open(self.path(name), encoding="utf-8") as f:
             return f.read()
 
-    def run_wrapper(self, arg="image", text=LIST, fail="", rc=0):
+    def run_wrapper(self, *args, text=LIST, fail="", rc=0):
         self.write("list.txt", text)
         env = {**os.environ, "ORG_TOOLS_DIR": self.dir, "DOWNSTREAM_FILE": self.path("list.txt"),
                "DOWNSTREAM_FAILED": self.path("failed"), "GITHUB_STEP_SUMMARY": self.path("summary"),
                "STUB_SEEN": self.path("seen"), "STUB_FAIL": fail, "STUB_RC": str(rc)}
-        return subprocess.run(["bash", WRAPPER, arg], env=env, capture_output=True, text=True, timeout=60)
+        return subprocess.run(["bash", WRAPPER, *(args or ["image"])], env=env,
+                              capture_output=True, text=True, timeout=60)
 
     def test_the_org_script_gets_the_list_without_the_gate_column(self):
         self.assertEqual(self.run_wrapper().returncode, 0)
@@ -67,15 +68,26 @@ class Downstream(unittest.TestCase):
     def test_a_failure_that_names_no_consumer_fails(self):
         self.assertEqual(self.run_wrapper(rc=128).returncode, 128)
 
+    def test_a_run_cut_short_after_an_advisory_failure_fails(self):
+        for rc in (2, 137, 143):
+            self.assertEqual(self.run_wrapper(fail="new", rc=rc).returncode, rc)
+
+    def test_a_second_argument_is_refused(self):
+        # The org script would read it as the list, unchecked.
+        for args in (("--check", "other.txt"), ("image", "other.txt")):
+            p = self.run_wrapper(*args)
+            self.assertEqual((p.returncode, p.stderr[:6]), (2, "usage:"))
+        self.assertEqual(self.read("seen"), "")
+
     def test_check_names_the_advisory_consumers(self):
         self.assertIn("advisory: new;", self.run_wrapper("--check").stdout)
-        self.assertIn("advisory: none;", self.run_wrapper("--check", LIST.replace("advisory", "gating")).stdout)
+        self.assertIn("advisory: none;", self.run_wrapper("--check", text=LIST.replace("advisory", "gating")).stdout)
         self.assertEqual(self.run_wrapper("--check", rc=1).returncode, 1)
 
     def test_check_refuses_a_bad_gate_column(self):
         for text, message in ((LIST.replace("advisory", "maybe"), 'list.txt:3: gate "maybe"'),
                               (LIST.replace(" gating |", ""), "list.txt:2: 7 columns, not 8")):
-            p = self.run_wrapper("--check", text)
+            p = self.run_wrapper("--check", text=text)
             self.assertNotEqual(p.returncode, 0)
             self.assertIn(message, p.stderr)
 

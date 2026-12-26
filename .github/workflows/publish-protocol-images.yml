@@ -25,8 +25,8 @@ name: Publish protocol images
 # Build once, test by digest, tag by copy (rule 17): the image is pushed
 # once as a candidate to ns3-dev-ci (`protocol-<run>-<attempt>-<profile>`),
 # test/run.sh's stages but labels and unit run on that
-# digest, and only on main does promote copy it to its tags
-# (`imagetools create`), sign it, attest its provenance and SBOM; the
+# digest, and only on main is it copied by digest, signed, attested
+# (provenance and SBOM), verified and then tagged (`imagetools create`); the
 # candidate is then deleted (a failed run leaves it for candidates-cleanup.yml,
 # 2 days). A fork PR loads the image and tests it in place.
 #
@@ -297,17 +297,15 @@ jobs:
           json.dump(bom, open("sbom.cdx.json", "w"), indent=1)
           print(f"SBOM: {len(comps)} components")
           PY
-      - name: Tag the tested digest (carbon copy, no rebuild)
+      # As on ns3-dev: signed, attested and verified by digest before any tag
+      # names it (#38).
+      - name: Copy the tested digest, untagged (carbon copy, no rebuild)
         if: env.WRITE_REGISTRY == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
-          TAGS: ${{ matrix.tags }}
         run: |
-          # As on ns3-dev: an immutable tag never moves; a second digest of
-          # this commit gets -<sha7>-r<run id>-<attempt> (#356).
-          read -ra tags <<<"$TAGS"
-          python3 tools/promote_tags.py promote --image "$IMAGE" --candidate "$CANDIDATE" \
-            --digest "$DIGEST" --sha "$GITHUB_SHA" "${tags[@]}"
+          python3 tools/promote_tags.py copy --image "$IMAGE" --candidate "$CANDIDATE" \
+            --digest "$DIGEST"
       - name: Sign (keyless, by digest)
         if: env.WRITE_REGISTRY == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
@@ -338,6 +336,17 @@ jobs:
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             "${IMAGE}@${DIGEST}" > /dev/null
           echo "signature verified for \`$IDENTITY\`" >> "$GITHUB_STEP_SUMMARY"
+      - name: Tag the tested digest (carbon copy, no rebuild)
+        if: env.WRITE_REGISTRY == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          TAGS: ${{ matrix.tags }}
+        run: |
+          # As on ns3-dev: an immutable tag never moves; a second digest of
+          # this commit gets -<sha7>-r<run id>-<attempt> (#356).
+          read -ra tags <<<"$TAGS"
+          python3 tools/promote_tags.py promote --image "$IMAGE" --candidate "$CANDIDATE" \
+            --digest "$DIGEST" --sha "$GITHUB_SHA" "${tags[@]}"
       # A clean run deletes its candidate (the index and its child manifests);
       # a failed one keeps it for "re-run failed jobs", and candidates-cleanup.yml
       # removes it after 2 days.

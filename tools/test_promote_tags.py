@@ -109,6 +109,37 @@ class Promote(unittest.TestCase):
             promote(Registry(miscopy=True))
 
 
+class Copy(unittest.TestCase):
+    def test_the_digest_is_copied_and_no_tag_is_set(self):
+        reg = Registry({t: OLD for t in TAGS})
+        before = reg.named()
+        pt.copy(IMAGE, CANDIDATE, NEW, reg)
+        self.assertEqual(reg.created, [f"{IMAGE}@{NEW}"])
+        self.assertEqual({t: d for t, d in reg.named().items() if t in before}, before)
+
+    def test_a_copy_that_is_not_there_afterwards_fails(self):
+        with self.assertRaisesRegex(pt.PromoteError, "after the copy"):
+            pt.copy(IMAGE, CANDIDATE, NEW, Registry(miscopy=True))
+        with self.assertRaisesRegex(pt.PromoteError, "cannot tell whether"):
+            pt.copy(IMAGE, CANDIDATE, NEW, Registry(error="@"))
+
+
+class Order(unittest.TestCase):
+    """Neither workflow may name a digest before its evidence is verified (#38)."""
+
+    def test_the_tags_come_after_the_signature_both_attestations_and_the_check(self):
+        flows = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".github", "workflows")
+        order = ["promote_tags.py copy ", "cosign sign ", "- name: Attest provenance", "- name: Attest SBOM",
+                 "cosign verify ", "promote_tags.py promote "]
+        for name in ("publish-images.yml", "publish-protocol-images.yml"):
+            with open(os.path.join(flows, name), encoding="utf-8") as f:
+                lines = [line for line in f if not line.lstrip().startswith("#")]
+            at = [[n for n, line in enumerate(lines) if step in line] for step in order]
+            with self.subTest(workflow=name):
+                self.assertEqual([len(a) for a in at], [1] * len(order))
+                self.assertEqual(at, sorted(at))
+
+
 class Pinned(unittest.TestCase):
     def pinned(self, tags):
         return pt.pinned(IMAGE, NEW, "3.49-optimized", Registry(tags))
@@ -134,6 +165,9 @@ class Main(unittest.TestCase):
         common = ["--image", IMAGE, "--digest", NEW]
         go = ["promote", *common, "--candidate", CANDIDATE, "--sha", SHA, *TAGS]
         self.assertEqual(self.run_main(go, Registry())[0], 0)
+        copy = ["copy", *common, "--candidate", CANDIDATE]
+        self.assertEqual(self.run_main(copy, Registry())[0], 0)
+        self.assertEqual(self.run_main(copy, Registry(miscopy=True))[0], 2)
         rc, _, err = self.run_main(go, Registry(error="eec083e$"))
         self.assertEqual((rc, err.startswith("::error::")), (2, True))
         ask = ["pinned", *common, "3.49-optimized"]

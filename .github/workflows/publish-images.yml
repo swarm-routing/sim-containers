@@ -22,9 +22,10 @@ name: Publish images
 #            (sanitized) is tested by several parallel jobs on that same
 #            digest: every stage but unit, and the unit stage (one job, or N
 #            shards) (#86); each job leaves its own pass marker
-#   promote  an image all of whose test jobs passed gets its versioned and -<sha7> tags
-#            by `imagetools create` from that same digest (a carbon copy, no
-#            rebuild), then is signed and attested by digest; a
+#   promote  an image all of whose test jobs passed is copied to ns3-dev by
+#            digest, untagged, signed, attested and verified there, and only
+#            then gets its versioned and -<sha7> tags, by `imagetools create`
+#            from that same digest (a carbon copy, no rebuild; #38); a
 #            non-blocking Trivy CVE report of that digest goes to code scanning
 #   canary   the org's ns-3 modules (test/downstream.txt) are built and
 #            tested on the ubuntu debug candidate by test/downstream.sh, in
@@ -733,18 +734,16 @@ jobs:
           print(f"SBOM: {len(bom['components'])} components (ns-3 {ver} included)")
           PY
           echo "SBOM: $(python3 -c 'import json; print(len(json.load(open("sbom.cdx.json"))["components"]))') components, ns-3 included" >> "$GITHUB_STEP_SUMMARY"
-      - name: Tag the tested digest (carbon copy, no rebuild)
+      # The evidence comes first, the tags last (#38): the digest is copied into
+      # ns3-dev without a tag, signed, attested and verified there, and only
+      # then named. A failure on the way publishes no tag; "re-run failed jobs"
+      # takes the same digest up again.
+      - name: Copy the tested digest, untagged (carbon copy, no rebuild)
         env:
           DIGEST: ${{ steps.gate.outputs.digest }}
-          TAGS: ${{ matrix.tags }}
         run: |
-          # An immutable -<sha7> tag never moves, even when a refresh, a re-run
-          # or a dispatch of the same commit builds a new digest: that digest
-          # gets -<sha7>-r<run id>-<attempt> instead (#356). Only the rolling
-          # tags follow the newest tested digest. Fails closed.
-          read -ra tags <<<"$TAGS"
-          python3 tools/promote_tags.py promote --image "$IMAGE" --candidate "$CANDIDATE" \
-            --digest "$DIGEST" --sha "$GITHUB_SHA" "${tags[@]}"
+          python3 tools/promote_tags.py copy --image "$IMAGE" --candidate "$CANDIDATE" \
+            --digest "$DIGEST"
       - name: Sign (keyless, by digest)
         env:
           DIGEST: ${{ steps.gate.outputs.digest }}
@@ -772,6 +771,18 @@ jobs:
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
             "${IMAGE}@${DIGEST}" > /dev/null
           echo "signature verified for \`$IDENTITY\`" >> "$GITHUB_STEP_SUMMARY"
+      - name: Tag the tested digest (carbon copy, no rebuild)
+        env:
+          DIGEST: ${{ steps.gate.outputs.digest }}
+          TAGS: ${{ matrix.tags }}
+        run: |
+          # An immutable -<sha7> tag never moves, even when a refresh, a re-run
+          # or a dispatch of the same commit builds a new digest: that digest
+          # gets -<sha7>-r<run id>-<attempt> instead (#356). Only the rolling
+          # tags follow the newest tested digest. Fails closed.
+          read -ra tags <<<"$TAGS"
+          python3 tools/promote_tags.py promote --image "$IMAGE" --candidate "$CANDIDATE" \
+            --digest "$DIGEST" --sha "$GITHUB_SHA" "${tags[@]}"
       # Visibility only, after the image is published: the CVEs Trivy knows of
       # in the promoted digest go to code scanning, one category per image, so
       # vulnerabilities disclosed after the build show up there. The gate is

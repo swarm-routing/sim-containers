@@ -3,6 +3,8 @@
 # SPDX-License-Identifier: MIT OR GPL-2.0-only
 """Tag a tested digest, never moving an immutable tag (#356).
 
+    tools/promote_tags.py copy --image IMAGE --candidate CANDIDATE
+        --digest sha256:...
     tools/promote_tags.py promote --image IMAGE --candidate CANDIDATE
         --digest sha256:... --sha COMMIT TAG...
     tools/promote_tags.py pinned --image IMAGE --digest sha256:... TAG
@@ -17,6 +19,12 @@ Every published digest gets at least one immutable tag:
 The suffix is the image's own build-run label, the run and attempt that built
 it, so it names one build: "re-run failed jobs" promotes the same digest to
 the same tag, and "re-run all jobs", which builds again, gets a new one.
+
+`copy` puts the candidate into the published package by digest, with no tag,
+so that it is signed, attested and verified there before `promote` gives it a
+name (#38). A run that fails in between leaves an untagged digest nobody
+pulls. A temporary tag would have to be removed again, and GHCR cannot: it
+deletes a whole version, the digest with every tag on it.
 
 `promote` copies the candidate to its tags (`imagetools create`, no rebuild)
 and reads each one back. TAG... are the matrix entry's tags; those ending in
@@ -85,6 +93,18 @@ def run_suffix(labels, ref):
     return f"-r{build_run}"
 
 
+def copy(image, candidate, digest, run=docker):
+    """Copy candidate@digest to image@digest, untagged; returns the report's lines."""
+    ref = f"{image}@{digest}"
+    rc, _, err = run("create", "-t", ref, f"{candidate}@{digest}")
+    if rc != 0:
+        raise PromoteError(f"imagetools create failed: {err.strip()}")
+    got = digest_of(ref, run)
+    if got != digest:
+        raise PromoteError(f"{ref} is {got} after the copy")
+    return [f"copied `{ref}`, not tagged yet"]
+
+
 def plan(tags, sha7, digest, suffix, lookup):
     """(tags to set, [(immutable tag kept, the digest it names)]).
 
@@ -145,13 +165,15 @@ def pinned(image, digest, tag, run=docker):
 def main(argv=None, run=docker):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("copy", help="copy a tested candidate digest, untagged")
     p = sub.add_parser("promote", help="tag a tested candidate digest")
-    p.add_argument("--candidate", required=True)
+    for s in (c, p):
+        s.add_argument("--candidate", required=True)
     p.add_argument("--sha", required=True, help="the commit that built it")
     p.add_argument("tags", nargs="+")
     q = sub.add_parser("pinned", help="print a published digest's immutable tag")
     q.add_argument("tag")
-    for s in (p, q):
+    for s in (c, p, q):
         s.add_argument("--image", required=True)
         s.add_argument("--digest", required=True)
     a = ap.parse_args(argv)
@@ -167,7 +189,11 @@ def main(argv=None, run=docker):
                 return NO_PIN
             print(tag)
             return 0
-        report = "\n".join(promote(a.image, a.candidate, a.digest, a.sha, a.tags, run)) + "\n"
+        if a.cmd == "copy":
+            lines = copy(a.image, a.candidate, a.digest, run)
+        else:
+            lines = promote(a.image, a.candidate, a.digest, a.sha, a.tags, run)
+        report = "\n".join(lines) + "\n"
     except PromoteError as e:
         print(f"::error::{e}", file=sys.stderr)
         return 2

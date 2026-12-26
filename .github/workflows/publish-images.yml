@@ -76,9 +76,10 @@ name: Publish images
 #                                                      group's base, merge_group.base_sha), but
 #                                                      every image runs its full unit group
 #                                                      (golden rule 17: `light` is PR-only)
-#   schedule (daily, #31)                              supported release, only while a required image
+#   workflow_dispatch missing-only: true               supported release, only while a required image
 #                                                      of it has no versioned tag yet (--missing-only,
-#                                                      #149); the summary names the missing ones
+#                                                      #149); the summary names the missing ones;
+#                                                      dispatched by check-upstream.yml (daily, #31)
 #   workflow_dispatch                                  `versions` (any release, on demand), else
 #                                                      the supported release; promote on main
 #   workflow_dispatch refresh: true                    OS security refresh (#29): the supported
@@ -101,7 +102,7 @@ name: Publish images
 # version x os x profile (`mode=max`), outside the 10 GB Actions cache. main
 # and same-repo PRs write it and push candidates; fork PRs only read.
 # Each clean run deletes its own candidates (the `discard` job, PRs included);
-# every push or dispatch on main starts by sweeping the leftovers older than 2 days,
+# every pipeline on main starts by sweeping the leftovers older than 2 days,
 # the cache's untagged versions and the cache tags of unsupported releases
 # (the `sweep` job: candidates-cleanup.yml, also daily). The only
 # workflow artifacts are one-line digest/pass markers, kept 2 days (the
@@ -117,8 +118,6 @@ on:
     paths: ['docker/**', 'test/**', 'tools/**', '.github/workflows/publish-images.yml']
   pull_request:
   merge_group:  # the merge queue runs the required checks on each group (swarm-routing/.github#130)
-  schedule:
-    - cron: '17 3 * * *'   # daily 03:17 UTC: pick up a new ns-3 release or patch tag (#31)
   workflow_dispatch:
     inputs:
       versions:
@@ -130,14 +129,17 @@ on:
         required: false
         type: boolean
         default: false
+      missing-only:
+        description: 'Build only a release with a required image not published yet (check-upstream.yml sets it)'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
-# The daily check has a group of its own: a group keeps one waiting run, so in
-# main's group it would cancel a merged change's run that waits for its turn.
 concurrency:
-  group: images-${{ github.ref }}${{ github.event_name == 'schedule' && '-daily' || '' }}
+  group: images-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -153,11 +155,10 @@ jobs:
   # Development images go after 2 days (swarm-routing/.github#370, #152): every
   # pipeline on main (push, dispatch) first sweeps the candidates
   # older than that and the cache's untagged versions. A run's own candidates
-  # are younger, so the sweep never touches them; PRs and merge groups skip it,
-  # and so does the daily schedule: candidates-cleanup.yml has its own (#31).
+  # are younger, so the sweep never touches them; PRs and merge groups skip it.
   sweep:
     name: sweep candidates older than 2 days
-    if: contains(fromJSON('["push","workflow_dispatch"]'), github.event_name) && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.event_name != 'merge_group' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
       packages: write
@@ -167,9 +168,6 @@ jobs:
     name: resolve the ns-3 release(s)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: read   # the daily check looks for another run on main
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
       tests: ${{ steps.m.outputs.tests }}
@@ -195,19 +193,8 @@ jobs:
           EVENT: ${{ github.event_name }}
           # A merge group has no pull_request: it diffs against the group's base.
           BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          GH_TOKEN: ${{ github.token }}
         run: |
           images=true
-          # The daily check leaves the day to another run on main in progress:
-          # two builds of the same commit would race for the same tags.
-          if [ "$EVENT" = schedule ]; then
-            busy=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/publish-images.yml/runs?branch=main&per_page=30" \
-              --jq ".workflow_runs[] | select(.status != \"completed\" and .id != $GITHUB_RUN_ID) | .html_url")
-            if [ -n "$busy" ]; then
-              printf 'Daily check left to the run(s) on main in progress:\n%s\n' "$busy" | tee -a "$GITHUB_STEP_SUMMARY"
-              images=false
-            fi
-          fi
           if [ "$EVENT" = pull_request ] || [ "$EVENT" = merge_group ]; then
             # --no-renames: a file moved out of an image path counts by its old name too.
             files=$(git diff --name-only --no-renames "$BASE" HEAD)
@@ -291,7 +278,7 @@ jobs:
         env:
           VERSIONS: ${{ inputs.versions }}
           REFRESH: ${{ inputs.refresh == true }}
-          MISSING_ONLY: ${{ github.event_name == 'schedule' }}
+          MISSING_ONLY: ${{ inputs.missing-only == true }}
           IMAGES: ${{ steps.changes.outputs.images }}
         run: |
           args=(--sha "$GITHUB_SHA" --image "$IMAGE")
@@ -302,7 +289,7 @@ jobs:
             matrix=$(python3 tools/ns3_matrix.py "${args[@]}")
           else
             matrix='{"include": []}'
-            [ "$MISSING_ONLY" = true ] || echo "no image path changed: nothing to build" >> "$GITHUB_STEP_SUMMARY"
+            echo "no image path changed: nothing to build" >> "$GITHUB_STEP_SUMMARY"
           fi
           count=$(printf '%s' "$matrix" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["include"]))')
           # One test job per image and test part (#86): split images get several.

@@ -118,9 +118,11 @@ make check                                  # lint, test (builds an image), head
 Run `make check` before every push. With no docker daemon (a cloud session,
 for example) it skips the image build and `test/run.sh`, and it skips a
 linter that is not installed. Each skip prints a `SKIP (reason)` line and does
-not fail the target. The PR's own CI runs them all but actionlint, which no CI
-job runs: have it installed when you change a workflow. The downstream canary
-is not part of `make check`: that is `test/downstream.sh <image>`.
+not fail the target. The PR's own CI runs shellcheck and hadolint on every
+change, and the image build and `test/run.sh` only when the change touches
+`docker/`, `test/`, `tools/` or `publish-images.yml`. No CI job runs
+actionlint: have it installed when you change a workflow. The downstream
+canary is not part of `make check`: that is `test/downstream.sh <image>`.
 
 `container-security.yml` also runs a Trivy configuration scan; its findings
 and hadolint's go to the repository's code scanning alerts.
@@ -133,6 +135,7 @@ and hadolint's go to the repository's code scanning alerts.
 | `publish-images.yml` | `downstream canary` | the org's modules build and pass on the Ubuntu debug candidate | no on a PR; gates `latest-*` on `main` |
 | `container-security.yml` | `hadolint`, `trivy-config` | the Dockerfile's lint and configuration scan | no (`hadolint` fails on a warning) |
 | `licence.yml` | `headers / licence` | licence headers | yes |
+| `check-upstream.yml` | | daily: dispatches an image build when an ns-3 release is not published in full | no (scheduled) |
 | `candidates-cleanup.yml` | | daily: deletes stale candidate images and caches | no (scheduled) |
 | `org-sync.yml` | `check / org-sync` | the org-managed files match the templates | yes |
 | `pr-title.yml` | `title / title` | the PR title is a lowercase Conventional Commit | yes |

@@ -44,7 +44,7 @@ test/downstream.{sh,txt}          the downstream canary (a wrapper of swarm-rout
 test/fixtures/                    swarm-hello (smoke), manet-canary (integration), profile-probe (profile), protocol-hello (protocol); GPL-2.0-only
 .trivyignore, .hadolint.yaml      accepted Dockerfile findings; hadolint settings
 .github/workflows/                publish-images.yml (build, test by digest, promote, sign; `images gate`), publish-protocol-images.yml (ns3-protocol-dev), container-security.yml,
-                                  os-refresh.yml (daily scan, dispatches publish-images' `refresh`, #218),
+                                  os-refresh.yml (daily scan, dispatches publish-images' `refresh`, #218), check-upstream.yml (daily, a new ns-3 release: dispatches its `missing-only`, #31),
                                   pr-title.yml, release.yml, candidates-cleanup.yml, licence.yml, sync-labels.yml; org-managed: org-sync.yml,
                                   review-gate.yml, dco.yml, scorecard.yml; .github/ISSUE_TEMPLATE/ (+ image-request.yml)
 ```

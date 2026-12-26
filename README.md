@@ -31,7 +31,9 @@ and promotes it like any build (the rolling tags move; the `-<sha7>` pins stay).
 It starts by itself: the daily *OS refresh* workflow (`os-refresh.yml`, #218)
 scans the `latest-*` images with Trivy and dispatches the refresh when an OS
 package has a fixable vulnerability of MEDIUM or higher, at most once a day; a
-failed refresh opens an issue here.
+failed refresh opens an issue here. The CVEs a refresh cannot fix (no fixed
+version yet) and the LOW ones are listed in one issue, *[security] unfixed CVEs
+in ns3-dev images*, which every scan rewrites (#30).
 
 | Release | Base | Profiles |
 |---|---|---|

@@ -21,6 +21,10 @@ name: OS refresh
 # next scan; a successful one closes it. The run summary lists the fixable
 # findings per image and the distinct CVEs by severity.
 #
+# Every other finding (no fixed version yet, or LOW) starts no rebuild: each
+# scan rewrites the one open "[security] unfixed CVEs in ns3-dev images" issue
+# with them (tools/unfixed_cves.py, #30).
+#
 #   schedule (daily)                      scan, then refresh when needed
 #   workflow_dispatch dry-run: true       scan, print what it would do, write nothing
 #   workflow_dispatch                     as the schedule
@@ -56,7 +60,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
-      contents: read   # checkout, for tools/ns3_matrix.py
+      contents: read   # checkout, for tools/
+      issues: write    # the rolling issue of unfixed CVEs
     steps:
       - name: Harden the runner (audit egress)
         uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
@@ -86,6 +91,7 @@ jobs:
       # scanned (an experimental image never promoted) is a warning; no report
       # at all fails the job.
       - name: Scan each rolling image (Trivy, pinned by digest)
+        id: scan
         timeout-minutes: 60
         run: |
           mkdir -p reports
@@ -134,3 +140,33 @@ jobs:
           fi
           docker run --rm -e GH_TOKEN -v "$GITHUB_WORKSPACE:/github/workspace:ro" -w /github/workspace \
             "$CI_TOOLS" os-refresh "${args[@]}" reports/*.json | tee -a "$GITHUB_STEP_SUMMARY"
+      # Last, so that a failure here never holds back a refresh. The workflow
+      # token writes the issue: its events start no other workflow. pipefail: a
+      # failed lookup must stop the step, not open a second issue.
+      - name: Rewrite the rolling issue of the CVEs no refresh fixes (#30)
+        if: ${{ !cancelled() && steps.scan.outcome == 'success' }}
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY: ${{ inputs.dry-run == true }}
+          TITLE: '[security] unfixed CVEs in ns3-dev images'
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -o pipefail
+          body="$RUNNER_TEMP/unfixed.md"; full="$RUNNER_TEMP/unfixed-full.md"
+          count=$(python3 tools/unfixed_cves.py --tags "$RUNNER_TEMP/tags.txt" --run-url "$RUN_URL" \
+                    --body "$body" --full "$full" reports/*.json)
+          { echo; echo "## CVEs no refresh fixes"; echo; cat "$full"; } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$DRY" = true ]; then echo "dry run: $count CVEs, the issue stays as it is"; exit 0; fi
+          repo="repos/$GITHUB_REPOSITORY"
+          num=$(gh api --paginate "$repo/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" \
+                  --jq '.[] | select(.title == env.TITLE and .pull_request == null) | .number' | sort -n | sed -n 1p)
+          if [ -n "$num" ]; then
+            gh api -X PATCH "$repo/issues/$num" -F body=@"$body" --jq '"updated \(.html_url)"'
+          elif [ "$count" -gt 0 ]; then
+            gh api -X POST "$repo/issues" -f title="$TITLE" -F body=@"$body" \
+              -f 'labels[]=chore' -f 'labels[]=packaging' -f 'labels[]=priority:P3' \
+              --jq '"opened \(.html_url)"'
+          else
+            echo "nothing to list, and no issue open"
+          fi

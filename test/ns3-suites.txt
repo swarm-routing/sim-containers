@@ -38,7 +38,8 @@ run-first ns3-tcp-cubic wifi-mac-ofdma wifi-gcr wifi-channel-settings wifi-mlo t
 # every stage but unit, and the unit stage as N jobs. N = 1 runs the whole
 # group in one job; N >= 2 runs `shard <group> i/N <module>...` lines, which
 # must list every module of the group exactly once (tools/ns3_matrix.py
-# --check-suites, and test/unit.sh at run time).
+# --check-suites, and test/unit.sh at run time). Only a pull request uses the
+# shards: main and every other run have the unit stage as one job.
 #
 # Sanitized, ns-3.49: the stages but unit take 10-15 min, so they run beside
 # the unit stage. On a slow runner its 212 pull-request suites (about 7,200 s
@@ -46,8 +47,8 @@ run-first ns3-tcp-cubic wifi-mac-ofdma wifi-gcr wifi-channel-settings wifi-mlo t
 # median, 30 min p90; #86) whatever their order, hence two shards: wifi (51
 # suites, 3302 s on a 4-core machine, wall time 1128 s, which is
 # wifi-mac-ofdma) and the other nine modules (161 suites, 812 s, wall time
-# 311 s). On main the second shard also runs ns3-tcp-cubic, which sets the
-# wall time there with or without the split.
+# 311 s). main gains nothing from shards: ns3-tcp-cubic sets the wall time
+# there, and they would cost about 16 more runner-minutes per image.
 split sanitized 2
 shard full 1/2 wifi
 shard full 2/2 core network internet mobility propagation aodv olsr dsdv mesh

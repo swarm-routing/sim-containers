@@ -304,8 +304,25 @@ class UnitShards(unittest.TestCase):
         self.assertEqual(parts[0]["stages"].split(",") + ["unit"], m.STAGES)
         self.assertEqual({p["stages"] for p in parts[1:]}, {"unit"})
 
+    def test_only_a_pull_request_shards_the_unit_stage(self):
+        """Any other run (main before promote, golden rule 17) runs each image's whole unit group."""
+        text = GROUPS + "split sanitized 2\nshard full 1/2 wifi\nshard full 2/2 core network aodv\n"
+        with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+            f.write(text)
+        self.addCleanup(os.unlink, f.name)
+        with mock.patch.object(m, "read_suites", return_value=m.read_suites(f.name)):
+            pr, main = run(LS_REMOTE, "--pull-request"), run(LS_REMOTE)
+        for e in pr + main:
+            stages = [s for p in e["test_parts"] for s in (p["stages"].split(",") if p["stages"] else m.STAGES)]
+            self.assertEqual(set(stages), set(m.STAGES), e["name"])
+        sanitized = [[p["unit_shard"] for p in e["test_parts"]] for e in pr if e["profile"] == "sanitized"]
+        self.assertEqual(sanitized, [["", "1/2", "2/2"]] * 2)  # stock and patched
+        self.assertEqual({p["unit_shard"] for e in main for p in e["test_parts"]}, {""})
+        self.assertEqual([[p["part"] for p in e["test_parts"]] for e in main if e["profile"] == "sanitized"],
+                         [["base", "unit"]] * 2)
+
     def test_test_matrix(self):
-        mx = run(LS_REMOTE, "--sha", "290685fdeadbeef")
+        mx = run(LS_REMOTE, "--sha", "290685fdeadbeef", "--pull-request")
         tm = m.test_matrix(mx)
         n = m.read_suites()[1].get("sanitized", 0)
         # every sanitized image (stock and patched) is split into a base part and n unit parts

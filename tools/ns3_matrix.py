@@ -60,7 +60,9 @@ An entry's `test_parts` are the test jobs its image gets, all on the same
 digest in the same run (sim-containers#86): one part running every stage,
 or, for a profile with a `split <profile> <N>` line in test/ns3-suites.txt,
 a `base` part (every stage but unit) and the unit stage as one part (N = 1)
-or N shards (`test/run.sh --stages unit --unit-shard i/N`). promote tags the
+or N shards (`test/run.sh --stages unit --unit-shard i/N`). The shards are for
+pull requests (`--pull-request`): any other run has the unit stage as one
+part, since ns3-tcp-cubic sets its wall time there anyway. promote tags the
 digest only when every part passed. `--check-suites` validates
 test/ns3-suites.txt: for N >= 2, the split profile's group has shards 1..N
 that list its modules exactly once; a `main-only` line (suites test/unit.sh
@@ -360,6 +362,8 @@ def main(argv=None):
                          "with --versions, refuse any other release")
     ap.add_argument("--missing-only", action="store_true",
                     help="drop the releases whose required images are all published")
+    ap.add_argument("--pull-request", action="store_true",
+                    help="a pull request's run: split the unit stage into its shards (else it is one job)")
     ap.add_argument("--image", default=IMAGE)
     ap.add_argument("--summary", help="with --missing-only: append what was found to this file")
     ap.add_argument("--check-suites", action="store_true",
@@ -398,7 +402,10 @@ def main(argv=None):
             sys.exit(f"ns3_matrix: --tier latest refreshes the supported release ({newest_full}) only, "
                      f"not {', '.join(older)}: rebuild an older release on demand without it")
         chosen = [(m, f) for m, f in chosen if f == newest_full]
-    matrix = entries(chosen, newest_full, args.sha[:7])
+    splits = read_suites()[1]
+    if not args.pull_request:
+        splits = {profile: min(n, 1) for profile, n in splits.items()}
+    matrix = entries(chosen, newest_full, args.sha[:7], splits)
     if args.missing_only:
         matrix, missing = missing_only(matrix, lambda tag: published(args.image, tag))
         lines = [f"{v}: rebuilt, required images not published: " + ", ".join(f"`{t}`" for t in tags) if tags

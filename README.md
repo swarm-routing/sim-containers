@@ -309,12 +309,13 @@ only when every job of the image passed (`tools/pass_markers.py`).
 and on-demand builds do.
 
 Today only `sanitized` is split, as `split sanitized 2`: the stages but unit
-in one job, the `wifi` suites in a second and the other nine modules' suites
-in a third. In one job, the 212 suites a pull request runs fill a slow
-runner's four cores for about 30 minutes, over the target for pull requests
-(25 min median, 30 min p90). `main` gains no time from it: `ns3-tcp-cubic`
-(internet) takes 24 minutes or more under ASan+UBSan there and sets the wall
-time by itself.
+in one job, and on a pull request the `wifi` suites in a second and the other
+nine modules' suites in a third. In one job, the 212 suites a pull request
+runs fill a slow runner's four cores for about 30 minutes, over the target
+for pull requests (25 min median, 30 min p90). Every other run, `main`
+included, has the whole unit stage in one job: `ns3-tcp-cubic` (internet)
+takes 24 minutes or more under ASan+UBSan there and sets the wall time by
+itself, so shards would only cost runner minutes.
 
 **Pull requests run a smaller unit set (#87).** On a pull request the
 Debian, slim and Alpine images run the `light` group: they differ from

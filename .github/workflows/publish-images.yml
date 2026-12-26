@@ -21,7 +21,7 @@ name: Publish images
 #            An image whose profile has a `split` line in test/ns3-suites.txt
 #            (sanitized) is tested by several parallel jobs on that same
 #            digest: every stage but unit, and the unit stage (one job, or N
-#            shards) (#86); each job leaves its own pass marker
+#            shards on a pull request) (#86); each job leaves its own pass marker
 #   promote  an image all of whose test jobs passed gets its versioned and -<sha7> tags
 #            by `imagetools create` from that same digest (a carbon copy, no
 #            rebuild), then is signed and attested by digest; a
@@ -275,12 +275,14 @@ jobs:
           VERSIONS: ${{ inputs.versions }}
           REFRESH: ${{ inputs.refresh == true }}
           MISSING_ONLY: ${{ github.event_name == 'schedule' }}
+          PULL_REQUEST: ${{ github.event_name == 'pull_request' }}
           IMAGES: ${{ steps.changes.outputs.images }}
         run: |
           args=(--sha "$GITHUB_SHA" --image "$IMAGE")
           [ -n "$VERSIONS" ] && args+=(--versions "$VERSIONS")
           [ "$REFRESH" = true ] && args+=(--tier latest)
           [ "$MISSING_ONLY" = true ] && args+=(--missing-only --summary "$GITHUB_STEP_SUMMARY")
+          [ "$PULL_REQUEST" = true ] && args+=(--pull-request)
           if [ "$IMAGES" = true ]; then
             matrix=$(python3 tools/ns3_matrix.py "${args[@]}")
           else

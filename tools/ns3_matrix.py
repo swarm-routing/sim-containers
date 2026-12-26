@@ -64,8 +64,8 @@ or N shards (`test/run.sh --stages unit --unit-shard i/N`). promote tags the
 digest only when every part passed. `--check-suites` validates
 test/ns3-suites.txt: for N >= 2, the split profile's group has shards 1..N
 that list its modules exactly once; a `main-only` line (suites test/unit.sh
-leaves out on pull requests, #86) names at least one suite and is not a
-group.
+leaves out on pull requests, #86) and a `run-first` line (suites it starts
+before the others, #86) each name at least one suite and are not groups.
 
 An entry's `representative` marks the images that stand for their kind on a
 pull request whose images are all unchanged from what `main` last tested and
@@ -230,6 +230,10 @@ def entries(chosen, newest_full, sha7="", splits=None):
     return out
 
 
+# Lines of test/ns3-suites.txt that name suites, not modules.
+SUITE_LINES = ("main-only", "run-first")
+
+
 def read_suites(path=SUITES):
     """test/ns3-suites.txt -> (groups {g: [mod]}, splits {profile: N}, shards {(g, N): {i: [mod]}})."""
     groups, splits, shards = {}, {}, {}
@@ -243,8 +247,8 @@ def read_suites(path=SUITES):
             elif w[0] == "shard":
                 i, n = (int(x) for x in w[2].split("/"))
                 shards.setdefault((w[1], n), {})[i] = w[3:]
-            elif w[0] == "main-only":
-                continue  # suites deferred to main on PRs (test/unit.sh), not a group
+            elif w[0] in SUITE_LINES:
+                continue  # suites for test/unit.sh, not a group
             else:
                 groups[w[0]] = w[1:]
     return groups, splits, shards
@@ -255,8 +259,8 @@ def check_suites(path=SUITES):
     groups, splits, shards = read_suites(path)
     errs = []
     with open(path) as f:
-        if any(raw.split("#", 1)[0].split() == ["main-only"] for raw in f):
-            errs.append("a main-only line names no suite")
+        lines = [raw.split("#", 1)[0].split() for raw in f]
+    errs += [f"a {key} line names no suite" for key in SUITE_LINES if [key] in lines]
     for profile, n in sorted(splits.items()):
         g = PROFILE_GROUP.get(profile)
         if g not in groups:

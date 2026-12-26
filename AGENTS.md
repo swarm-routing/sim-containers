@@ -39,7 +39,7 @@ test/run.sh                       every test stage against one image ref (`--sta
 test/{structure,profile,smoke,integration,unit}.sh   the stages: image contract, profile promise, smoke, simulation, ns-3 unit suites
 test/patches.sh                   the patches stage: a patched image's record, apply.sh and reproducer; a stock image carries no patch
 test/protocol.sh                  the protocol stage: ns3-protocol-dev's record and warm build (SKIP on ns3-dev)
-test/ns3-suites.txt, test/known-failures.txt   unit suites per profile (split, main-only), expected upstream failures
+test/ns3-suites.txt, test/known-failures.txt   unit suites per profile (split, main-only, run-first), expected upstream failures
 test/downstream.{sh,txt}          the downstream canary (a wrapper of swarm-routing/.github tools/downstream/downstream.sh, swarm-routing/.github#482) and the org modules it builds (gates latest-*)
 test/fixtures/                    swarm-hello (smoke), manet-canary (integration), profile-probe (profile), protocol-hello (protocol); GPL-2.0-only
 .trivyignore, .hadolint.yaml      accepted Dockerfile findings; hadolint settings

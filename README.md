@@ -385,7 +385,7 @@ More stages are coming (#36): fixed-seed regression.
 **Downstream canary** (#44). Before `latest-*` moves, every org ns-3 module
 listed in [`test/downstream.txt`](test/downstream.txt) is built and tested on
 the new ubuntu `debug` candidate by `test/downstream.sh <image>`: today all
-seven lines are built and tested: `swarm-adapter-ns3` (`swarm-core`), `ns3-tools`
+seven lines are built and tested: `swarm-adapter-ns3` (`swarm-core`), `sim-tools`
 (`routing-bench` + its stock-arm delivery check, without `aodv` while #35
 lasts), AntHocNet (its seven modules, swarm-core included, staged by
 `make install-ns3`, its suites and `anthocnet-example`, then, through its
@@ -403,11 +403,15 @@ same script on that library's consumers against its candidate
 this repository (or set `ORG_TOOLS_DIR`).
 
 - **The contract for a consumer:** one line in `test/downstream.txt`
-  (`name | owner/repo@ref | ns-3 range | modules | suites | stage | run`), or
+  (`name | owner/repo@ref | ns-3 range | gate | modules | suites | stage | run`), or
   a `ci/canary.sh` in the consumer's repository, which then runs instead
   (in its checkout, inside the image; exit 0 = pass). The ns-3 range
   (`3.42+`, `3.36-3.48`) decides which on-demand `versions` builds run it.
-- **The gate:** on `main`, `latest-*` moves only if every consumer passes;
+- **Gating or advisory** (the `gate` column, #215): every consumer with an
+  ns-3 module is `gating`, today all seven; a new protocol is `advisory` until
+  its `v0.2.0` release. An advisory consumer runs the same way, but its failure
+  only warns and opens (or comments on) its issue.
+- **The gate:** on `main`, `latest-*` moves only if every gating consumer passes;
   a failure leaves `latest` on the previous digest and opens (or comments on)
   an issue here per consumer and release, with the log. The versioned and
   `-<sha7>` tags are not held back: the image passed its own tests.

@@ -885,18 +885,23 @@ jobs:
         run: test/downstream.sh "$REF"
       # A failing consumer on main (or a scheduled or dispatched run of it):
       # one open issue per consumer and release, updated on every new failure.
+      # The canary's verdict is the step above, and `latest` reads this job's
+      # result: a report that could not be written must not hold latest-*.
       - name: Open or update an issue per failing consumer
-        if: ${{ failure() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+        continue-on-error: true
+        if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
         env:
           GH_TOKEN: ${{ github.token }}
           FAILED: ${{ runner.temp }}/downstream-failed
           VERSION: ${{ matrix.version }}
           REF: ${{ steps.pull.outputs.ref }}
         run: |
-          [ -s "$FAILED" ] || { echo "no consumer failed (the failure is the job's own)"; exit 0; }
+          [ -s "$FAILED" ] || { echo "no consumer failed"; exit 0; }
           log="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           while read -r name src reason; do
             title="downstream canary: ${name} fails on ns3-dev ${VERSION}"
+            effect="\`latest-*\` was not moved: it stays on the previous digest until every gating consumer passes."
+            case "$reason" in advisory:*) effect="This consumer is advisory (\`test/downstream.txt\`): its failure does not hold \`latest-*\`." ;; esac
             body=$(printf '%s\n' \
               "The downstream canary (\`test/downstream.sh\`, #44) failed for **${name}** on the candidate \`${REF}\` (ns-3 ${VERSION}, ubuntu debug)." \
               "" \
@@ -904,7 +909,7 @@ jobs:
               "- result: ${reason}" \
               "- log: ${log} (job *downstream canary*)" \
               "" \
-              "\`latest-*\` was not moved: it stays on the previous digest until every consumer passes. Reproduce with \`test/downstream.sh <image-ref>\`." \
+              "${effect} Reproduce with \`test/downstream.sh <image-ref>\`." \
               "" "---" "_Opened by publish-images.yml_")
             num=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --search "\"${title}\" in:title" \
                     --json number,title --jq ".[] | select(.title == \"${title}\") | .number" | head -1)
@@ -966,7 +971,7 @@ jobs:
         env:
           MATRIX: ${{ needs.resolve.outputs.matrix }}
         run: |
-          echo "every downstream canary passed (the *downstream canary* jobs' summaries list each consumer and commit)" >> "$GITHUB_STEP_SUMMARY"
+          echo "every gating downstream consumer passed (the *downstream canary* jobs' summaries list each consumer and commit)" >> "$GITHUB_STEP_SUMMARY"
           printf '%s' "$MATRIX" | python3 -c 'import json,sys; [print(e["name"], json.dumps(e["test_parts"], separators=(",", ":")), e["latest_tags"]) for e in json.load(sys.stdin)["include"] if e["latest_tags"]]' |
           while read -r name parts tags; do
             if ! digest=$(python3 tools/pass_markers.py pass "$name" "$parts"); then

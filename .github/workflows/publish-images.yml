@@ -886,7 +886,10 @@ jobs:
         run: test/downstream.sh "$REF"
       # A failing consumer on main (or a scheduled or dispatched run of it):
       # one open issue per consumer and release, updated on every new failure.
+      # The canary's verdict is the step above, and `latest` reads this job's
+      # result: a report that could not be written must not hold latest-*.
       - name: Open or update an issue per failing consumer
+        continue-on-error: true
         if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1051,6 +1051,22 @@ jobs:
             want=$(sed -n "s/^${key}=//p" ns3-image.lock)
             got=$(docker buildx imagetools inspect "${IMAGE}:latest-${p}" --format '{{json .Manifest.Digest}}' | tr -d '"')
             [ "$want" = "$got" ] || held+=("${p}: ${want} is not latest-${p} (${got})")
+          done
+          head="${GITHUB_REPOSITORY_OWNER}:${BRANCH}"
+          pr=$(gh api "repos/${REPO}/pulls?state=open&head=${head}" --jq '.[0].number // empty')
+          # A current lock proposes nothing, so it needs no pin; an open bump is obsolete.
+          if [ "${#held[@]}" -eq 0 ] && git diff --quiet -- ns3-image.lock; then
+            echo "ns3-image.lock: current on ${REPO}'s main" >> "$GITHUB_STEP_SUMMARY"
+            if [ -n "$pr" ]; then  # its bump is no longer what the registry says
+              gh api -X POST "repos/${REPO}/issues/${pr}/comments" -f body="The lock on main is current ([run](${RUN_URL})): closing this bump." > /dev/null
+              gh api -X PATCH "repos/${REPO}/pulls/${pr}" -f state=closed > /dev/null
+              echo "closed ${REPO}#${pr}" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            exit 0
+          fi
+          for p in optimized debug sanitized; do
+            key="IMAGE_${p^^}_DIGEST"
+            want=$(sed -n "s/^${key}=//p" ns3-image.lock)
             rc=0
             pin=$(python3 ../tools/promote_tags.py pinned --image "$IMAGE" --digest "$want" "${ns3}-${p}") || rc=$?
             case "$rc" in
@@ -1059,22 +1075,11 @@ jobs:
               *) echo "::error::cannot tell whether ${want} has an immutable tag"; exit "$rc" ;;
             esac
           done
-          head="${GITHUB_REPOSITORY_OWNER}:${BRANCH}"
-          pr=$(gh api "repos/${REPO}/pulls?state=open&head=${head}" --jq '.[0].number // empty')
           if [ "${#held[@]}" -gt 0 ]; then
             # an earlier run's PR stays as it is: say so, it may name such a digest
             [ -z "$pr" ] || held+=("${REPO}#${pr} is open from an earlier run and was not updated: check its digests before merging it")
             printf '::warning::ns3-image.lock bump held: %s\n' "${held[@]}"
             printf 'ns3-image.lock: bump held, %s\n' "${held[@]}" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          if git diff --quiet -- ns3-image.lock; then
-            echo "ns3-image.lock: current on ${REPO}'s main" >> "$GITHUB_STEP_SUMMARY"
-            if [ -n "$pr" ]; then  # its bump is no longer what the registry says
-              gh api -X POST "repos/${REPO}/issues/${pr}/comments" -f body="The lock on main is current ([run](${RUN_URL})): closing this bump." > /dev/null
-              gh api -X PATCH "repos/${REPO}/pulls/${pr}" -f state=closed > /dev/null
-              echo "closed ${REPO}#${pr}" >> "$GITHUB_STEP_SUMMARY"
-            fi
             exit 0
           fi
           # the same bump already on the branch: nothing to push (idempotent)

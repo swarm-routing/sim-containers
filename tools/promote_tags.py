@@ -94,7 +94,8 @@ def labels_of(ref, run=docker):
     def labels(img):
         if "config" not in img:  # an index: one config per platform, same labels
             img = next(iter(img.values()))
-        return dict((img.get("config") or {}).get("Labels") or {})
+        found = (img.get("config") or {}).get("Labels") or {}
+        return {k: v for k, v in found.items() if isinstance(v, str)}
     return read(ref, out, labels)
 
 

@@ -204,6 +204,16 @@ class Main(unittest.TestCase):
                     rc, _, err = self.run_main(ask, odd)
                     self.assertEqual((rc, err.startswith("::error::")), (2, True))
 
+    def test_a_label_that_is_not_a_string_is_an_error(self):
+        ask = ["pinned", "--image", IMAGE, "--digest", NEW, "3.49-optimized"]
+        for label in (pt.LABEL_REVISION, pt.LABEL_BUILD_RUN):
+            for value in (None, 7):
+                reg = Registry({t: OLD for t in TAGS})
+                reg.labels[label] = value
+                with self.subTest(label=label, value=value):
+                    rc, _, err = self.run_main(ask, reg)
+                    self.assertEqual((rc, err.startswith("::error::")), (2, True))
+
     def test_a_docker_timeout_is_an_error_not_a_missing_pin(self):
         ask = ["pinned", "--image", IMAGE, "--digest", NEW, "3.49-optimized"]
         for e in (subprocess.TimeoutExpired("docker", 300), FileNotFoundError("docker")):

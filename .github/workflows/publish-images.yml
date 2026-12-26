@@ -130,7 +130,7 @@ on:
         type: boolean
         default: false
       missing-only:
-        description: 'Build only a release with a required image not published yet (check-upstream.yml sets it)'
+        description: 'Build only a release with a required image not published yet (check-upstream.yml sets it); not with refresh'
         required: false
         type: boolean
         default: false
@@ -281,6 +281,10 @@ jobs:
           MISSING_ONLY: ${{ inputs.missing-only == true }}
           IMAGES: ${{ steps.changes.outputs.images }}
         run: |
+          if [ "$REFRESH" = true ] && [ "$MISSING_ONLY" = true ]; then
+            echo "::error::refresh and missing-only exclude each other: with every image published, nothing would be refreshed"
+            exit 1
+          fi
           args=(--sha "$GITHUB_SHA" --image "$IMAGE")
           [ -n "$VERSIONS" ] && args+=(--versions "$VERSIONS")
           [ "$REFRESH" = true ] && args+=(--tier latest)

@@ -13,8 +13,9 @@ name: Check upstream
 # run before it published the release.
 #
 # A concurrency group keeps one waiting run, and a new one replaces it. So
-# while a run on main waits behind another, nothing is dispatched: the next
-# day's check tries again.
+# while any run on main is unfinished, nothing is dispatched: the next day's
+# check tries again. With none unfinished, a push that lands between the count
+# and the dispatch starts at once, and the dispatched run waits behind it.
 on:
   schedule:
     - cron: '17 3 * * *'   # daily 03:17 UTC
@@ -61,8 +62,8 @@ jobs:
           workflow="repos/$GITHUB_REPOSITORY/actions/workflows/publish-images.yml"
           unfinished=$(gh api "$workflow/runs?branch=main&per_page=30" \
             --jq '[.workflow_runs[] | select(.status != "completed")] | length')
-          if [ "$unfinished" -ge 2 ]; then
-            echo "Not dispatched: $unfinished publish-images.yml runs on main are unfinished, and a dispatch would replace the waiting one. The next daily check tries again." | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$unfinished" != 0 ]; then
+            echo "Not dispatched: $unfinished publish-images.yml run(s) on main unfinished, and a dispatch could replace a waiting one. The next daily check tries again." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           gh api -X POST "$workflow/dispatches" -f ref=main -f 'inputs[missing-only]=true'

@@ -2,12 +2,16 @@
 # new image before `latest-*` moves (test/downstream.sh, sim-containers#44).
 # One consumer per line, columns separated by `|`:
 #
-#   name | owner/repo@ref | ns-3 | modules | suites | stage | run
+#   name | owner/repo@ref | ns-3 | gate | modules | suites | stage | run
 #
 # name     the consumer; its checkout is /w/<name> in the container
 # ref      a branch, a tag or a 40-char commit (consumers' CI follows main)
 # ns-3     releases it supports: `3.42+` (that one and newer) or `3.36-3.48`;
 #          an image outside the range skips it (on-demand older builds)
+# gate     `gating`: `latest-*` moves only if it passes; `advisory`: a failure is
+#          reported (a warning, an issue) and holds nothing. Every consumer
+#          with an ns-3 module is gating; a new protocol is advisory until its
+#          v0.2.0 release (maintainer decision 2026-11-22, #215)
 # modules  ns3-build-contrib specs `name=path`, path relative to /w, so a
 #          dependency is another line's checkout; dependencies first
 # suites   test.py suites (empty: every module's own suite)
@@ -25,16 +29,16 @@
 # protocol is listed before it has an ns-3 module and is picked up the day
 # it gets one.
 #
-# ns3-tools runs its stock-arm delivery check without `aodv`: ns-3.49's stock
+# sim-tools runs its stock-arm delivery check without `aodv`: ns-3.49's stock
 # AODV livelocks (sim-containers#35, AntHocNet#843); put it back when a fixed
 # release is the supported one. AntHocNet ships `ci/canary.sh`: it runs this
 # line's stage, modules, suites and run, then the behaviour gates a release
 # can move (arm-delivery and its anchors, AntHocNet#1222; ~25 min).
 
-swarm-adapter-ns3 | swarm-routing/swarm-adapter-ns3@main | 3.42+ | swarm-core=swarm-adapter-ns3 | | |
-ns3-tools | swarm-routing/ns3-tools@main | 3.42+ | routing-bench=ns3-tools/ns3/routing-bench | | | bash tools/checks/check-stock-arms.sh /opt/ns-3 "olsr dsdv hwmp"
-AntHocNet | swarm-routing/AntHocNet@main | 3.36+ | swarm-core=AntHocNet/.stage/contrib/swarm-core routing-bench=AntHocNet/.stage/contrib/routing-bench oracle=AntHocNet/.stage/contrib/oracle aomdv=AntHocNet/.stage/contrib/aomdv gpsr=AntHocNet/.stage/contrib/gpsr adaptive=AntHocNet/.stage/contrib/adaptive anthocnet=AntHocNet/.stage/contrib/anthocnet | anthocnet oracle adaptive routing-bench | mkdir -p .stage/contrib && touch .stage/CMakeLists.txt && make -s install-ns3 NS3DIR="$PWD/.stage" | cd /opt/ns-3 && ./ns3 run --no-build anthocnet-example
-ARA | swarm-routing/ARA@main | 3.42+ | swarm-core=swarm-adapter-ns3 ara=ARA/ns3 | | |
-BeeAdHoc | swarm-routing/BeeAdHoc@main | 3.42+ | swarm-core=swarm-adapter-ns3 beeadhoc=BeeAdHoc/ns3 | | |
-Termite | swarm-routing/Termite@main | 3.42+ | swarm-core=swarm-adapter-ns3 termite=Termite/ns3 | | |
-HOPNET | swarm-routing/HOPNET@main | 3.42+ | swarm-core=swarm-adapter-ns3 hopnet=HOPNET/ns3 | | |
+swarm-adapter-ns3 | swarm-routing/swarm-adapter-ns3@main | 3.42+ | gating | swarm-core=swarm-adapter-ns3 | | |
+sim-tools | swarm-routing/sim-tools@main | 3.42+ | gating | routing-bench=sim-tools/ns3/routing-bench | | | bash tools/checks/check-stock-arms.sh /opt/ns-3 "olsr dsdv hwmp"
+AntHocNet | swarm-routing/AntHocNet@main | 3.36+ | gating | swarm-core=AntHocNet/.stage/contrib/swarm-core routing-bench=AntHocNet/.stage/contrib/routing-bench oracle=AntHocNet/.stage/contrib/oracle aomdv=AntHocNet/.stage/contrib/aomdv gpsr=AntHocNet/.stage/contrib/gpsr adaptive=AntHocNet/.stage/contrib/adaptive anthocnet=AntHocNet/.stage/contrib/anthocnet | anthocnet oracle adaptive routing-bench | mkdir -p .stage/contrib && touch .stage/CMakeLists.txt && make -s install-ns3 NS3DIR="$PWD/.stage" | cd /opt/ns-3 && ./ns3 run --no-build anthocnet-example
+ARA | swarm-routing/ARA@main | 3.42+ | gating | swarm-core=swarm-adapter-ns3 ara=ARA/ns3 | | |
+BeeAdHoc | swarm-routing/BeeAdHoc@main | 3.42+ | gating | swarm-core=swarm-adapter-ns3 beeadhoc=BeeAdHoc/ns3 | | |
+Termite | swarm-routing/Termite@main | 3.42+ | gating | swarm-core=swarm-adapter-ns3 termite=Termite/ns3 | | |
+HOPNET | swarm-routing/HOPNET@main | 3.42+ | gating | swarm-core=swarm-adapter-ns3 hopnet=HOPNET/ns3 | | |

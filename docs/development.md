@@ -145,7 +145,8 @@ Releases follow the org procedure: [CONTRIBUTING "Cutting a release"](https://gi
 A release here versions the pipeline and its contract (the source tarball
 `make dist` builds), never an image tag: images are published continuously
 by `publish-images.yml`, each under a rolling tag and an immutable
-`<ver>-<profile>-<sha7>` tag.
+`<ver>-<profile>-<sha7>` tag (`-r<run id>-<attempt>` added when an earlier
+build of the commit has that one).
 
 ## Troubleshooting
 

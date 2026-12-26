@@ -86,7 +86,9 @@ name: Publish images
 #                                                      name it, any other is refused), built with
 #                                                      REFRESH=<run id> so the OS-package layer
 #                                                      reruns and picks up the distro's fixes; the
-#                                                      rolling tags move, the -<sha7> pins stay
+#                                                      rolling tags move, the -<sha7> pins stay,
+#                                                      and the new digest gets -<sha7>-r<run>-<attempt>
+#                                                      (tools/promote_tags.py, #356)
 #
 # Tags (see tools/ns3_matrix.py): :<ver>-<profile>, :<ver> (= default profile),
 # :<ver>-<os>-<profile>, the supported release's :latest-<profile> and :latest,
@@ -736,37 +738,13 @@ jobs:
           DIGEST: ${{ steps.gate.outputs.digest }}
           TAGS: ${{ matrix.tags }}
         run: |
-          # A -<sha7> tag is an immutable pin: once it points at a digest it
-          # never moves, even when a re-run or dispatch of the same commit
-          # builds a new digest (each image carries its run's label). Only the
-          # rolling tags follow the newest tested digest.
-          sha7="${GITHUB_SHA::7}"
-          set_tags=(); kept=()
-          for t in $TAGS; do
-            if [[ "$t" != *"-${sha7}" ]]; then set_tags+=("$t"); continue; fi
-            # Fail closed: only a tag the registry confirms absent is new; any
-            # other lookup error stops promotion rather than move a pin.
-            if out=$(docker buildx imagetools inspect "${IMAGE}:${t}" --format '{{json .Manifest}}' 2>&1); then
-              cur=$(python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])' <<<"$out")
-              if [ "$cur" = "$DIGEST" ]; then set_tags+=("$t"); else kept+=("$t ($cur)"); fi
-            elif grep -qiE 'not found|manifest unknown' <<<"$out"; then
-              set_tags+=("$t")
-            else
-              echo "$out" >&2
-              echo "::error::cannot tell whether ${IMAGE}:${t} exists; not promoting"; exit 1
-            fi
-          done
-          args=()
-          for t in "${set_tags[@]}"; do args+=(-t "${IMAGE}:${t}"); done
-          docker buildx imagetools create "${args[@]}" "${CANDIDATE}@${DIGEST}"
-          for k in "${kept[@]}"; do echo "kept immutable pin \`$k\`" >> "$GITHUB_STEP_SUMMARY"; done
-          TAGS="${set_tags[*]}"
-          # The copy must be byte-identical: the published digest is the tested one.
-          for t in $TAGS; do
-            got=$(docker buildx imagetools inspect "${IMAGE}:${t}" --format '{{json .Manifest}}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])')
-            [ "$got" = "$DIGEST" ] || { echo "::error::${IMAGE}:${t} is $got, tested $DIGEST"; exit 1; }
-          done
-          { echo "promoted \`${IMAGE}@${DIGEST}\`:"; for t in $TAGS; do echo "- \`$t\`"; done; } >> "$GITHUB_STEP_SUMMARY"
+          # An immutable -<sha7> tag never moves, even when a refresh, a re-run
+          # or a dispatch of the same commit builds a new digest: that digest
+          # gets -<sha7>-r<run id>-<attempt> instead (#356). Only the rolling
+          # tags follow the newest tested digest. Fails closed.
+          read -ra tags <<<"$TAGS"
+          python3 tools/promote_tags.py promote --image "$IMAGE" --candidate "$CANDIDATE" \
+            --digest "$DIGEST" --sha "$GITHUB_SHA" "${tags[@]}"
       - name: Sign (keyless, by digest)
         env:
           DIGEST: ${{ steps.gate.outputs.digest }}
@@ -1016,6 +994,9 @@ jobs:
           # a new job starts in audit; its block list comes from its recorded
           # runs (swarm-routing/.github CONTRIBUTING invariant 5)
           egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false  # the bot token pushes, to another repository
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Bot token (pushes the branch and opens the PR in swarm-routing/.github)
         id: bot
@@ -1050,7 +1031,9 @@ jobs:
           python3 tools/checks/ns3_image_lock.py bump ns3-image.lock --ns3 latest --write | tee "$RUNNER_TEMP/notes"
           # `bump` reads the versioned `<ver>-<profile>` tags, which promote
           # moves before the canary: propose only digests the canary-approved
-          # `latest-<profile>` tags name (rule 18), else hold the bump
+          # `latest-<profile>` tags name (rule 18), and that an immutable tag
+          # names (a manifest pins both, #356), else hold the bump
+          ns3=$(sed -n 's/^NS3_VERSION=//p' ns3-image.lock)
           held=()
           for p in optimized debug sanitized; do
             key="IMAGE_${p^^}_DIGEST"
@@ -1058,20 +1041,34 @@ jobs:
             got=$(docker buildx imagetools inspect "${IMAGE}:latest-${p}" --format '{{json .Manifest.Digest}}' | tr -d '"')
             [ "$want" = "$got" ] || held+=("${p}: ${want} is not latest-${p} (${got})")
           done
-          if [ "${#held[@]}" -gt 0 ]; then
-            printf '::warning::ns3-image.lock bump held: %s\n' "${held[@]}"
-            printf 'ns3-image.lock: bump held, %s\n' "${held[@]}" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
           head="${GITHUB_REPOSITORY_OWNER}:${BRANCH}"
           pr=$(gh api "repos/${REPO}/pulls?state=open&head=${head}" --jq '.[0].number // empty')
-          if git diff --quiet -- ns3-image.lock; then
+          # A current lock proposes nothing, so it needs no pin; an open bump is obsolete.
+          if [ "${#held[@]}" -eq 0 ] && git diff --quiet -- ns3-image.lock; then
             echo "ns3-image.lock: current on ${REPO}'s main" >> "$GITHUB_STEP_SUMMARY"
             if [ -n "$pr" ]; then  # its bump is no longer what the registry says
               gh api -X POST "repos/${REPO}/issues/${pr}/comments" -f body="The lock on main is current ([run](${RUN_URL})): closing this bump." > /dev/null
               gh api -X PATCH "repos/${REPO}/pulls/${pr}" -f state=closed > /dev/null
               echo "closed ${REPO}#${pr}" >> "$GITHUB_STEP_SUMMARY"
             fi
+            exit 0
+          fi
+          for p in optimized debug sanitized; do
+            key="IMAGE_${p^^}_DIGEST"
+            want=$(sed -n "s/^${key}=//p" ns3-image.lock)
+            rc=0
+            pin=$(python3 ../tools/promote_tags.py pinned --image "$IMAGE" --digest "$want" "${ns3}-${p}") || rc=$?
+            case "$rc" in
+              0) echo "${p}: \`${pin}\`" >> "$GITHUB_STEP_SUMMARY" ;;
+              3) held+=("${p}: ${want} has no immutable tag") ;;
+              *) echo "::error::cannot tell whether ${want} has an immutable tag"; exit "$rc" ;;
+            esac
+          done
+          if [ "${#held[@]}" -gt 0 ]; then
+            # an earlier run's PR stays as it is: say so, it may name such a digest
+            [ -z "$pr" ] || held+=("${REPO}#${pr} is open from an earlier run and was not updated: check its digests before merging it")
+            printf '::warning::ns3-image.lock bump held: %s\n' "${held[@]}"
+            printf 'ns3-image.lock: bump held, %s\n' "${held[@]}" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           # the same bump already on the branch: nothing to push (idempotent)

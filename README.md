@@ -27,7 +27,8 @@ it alone. Follow it with the `latest-*` tags. An OS security refresh is the
 *Publish images* workflow dispatched with `refresh: true`: it rebuilds the
 supported release only, with its OS-package layer rerun (`REFRESH=<run id>`)
 so the distribution's fixes since the base digest are installed, then tests
-and promotes it like any build (the rolling tags move; the `-<sha7>` pins stay).
+and promotes it like any build (the rolling tags move; the `-<sha7>` pins stay,
+and the refreshed image gets its own `-<sha7>-r<run>` pin).
 It starts by itself: the daily *OS refresh* workflow (`os-refresh.yml`, #218)
 scans the `latest-*` images with Trivy and dispatches the refresh when an OS
 package has a fixable vulnerability of MEDIUM or higher, at most once a day; a
@@ -68,9 +69,15 @@ with SIGILL on another CPU.
 | `:3.46-debug` and `:3.46.1-debug` | a patch release is tagged under both numbers |
 | `:latest-debug-patched`, `:latest-sanitized-patched`, `:3.49-debug-patched`, `:3.49-sanitized-patched` | the [patched variant](#the-patched-variant): Ubuntu, sim-tools' self-detecting ns-3 patches applied |
 | any versioned tag + `-<sha7>` | immutable: the sim-containers commit that built it |
+| any versioned tag + `-<sha7>-r<run id>-<attempt>` | immutable: a later build of a commit whose `-<sha7>` tag already names another image (an OS security refresh, a dispatch, a re-run); the suffix is its `io.github.swarm-routing.build-run` label |
 
 CI that should track ns-3 uses `latest-debug` / `latest-sanitized`; anything
-that produces a published number pins a versioned `-<sha7>` tag.
+that produces a published number pins a versioned immutable tag: `-<sha7>`, or
+`-<sha7>-r<run id>-<attempt>` for a refreshed image. Every digest published
+since #356 has one (`tools/promote_tags.py pinned` prints it), and neither form
+ever moves. An `ns3-dev` or `ns3-protocol-dev` digest rebuilt from an already
+published commit before that may have rolling tags only; it gets none
+afterwards, so pin the next published one instead.
 
 ### The patched variant
 
@@ -106,8 +113,8 @@ The `patches` test stage proves it on every build (the reproducer runs clean
 under the sanitizers, and `apply.sh` finds the tree already patched) and
 proves that every stock image carries no patch. Use the patched variant
 where a patched bug would stop a run (e.g. a sanitized AODV campaign hitting
-NS3-005); use the stock tags to compare against upstream ns-3. Pin a
-`-patched-<sha7>` tag in anything that produces a published number.
+NS3-005); use the stock tags to compare against upstream ns-3. Pin an
+immutable tag (`-patched-<sha7>`, with its `-r…` suffix if it has one) in anything that produces a published number.
 
 CI tools: the `debug` and `sanitized` images carry `gcovr` (pinned, see
 `--coverage` below); `debug` also carries `unzip`, `curl` and `gnupg`, which
@@ -140,7 +147,7 @@ tag. A protocol's CI on it compiles only the protocol module. Profiles
 | `:latest-debug`, `:latest-sanitized` | the supported ns-3 release with the newest module releases |
 | `:3.49-debug` | that ns-3 release with the newest module releases |
 | `:3.49-debug-adapter2.2.0-swarmcore2.1.0-routingbench1.1.3` | those exact versions: swarm-adapter-ns3 2.2.0, the swarm-core release its `swarm-core.lock` names (2.1.0), routing-bench 1.1.3 (rebuilt when ns3-dev's image moves) |
-| the tag above + `-<sha7>` | immutable: the sim-containers commit that built it |
+| the tag above + `-<sha7>` | immutable: the sim-containers commit that built it; a later build of the same commit gets `-<sha7>-r<run id>-<attempt>`, as on ns3-dev |
 | `:3.49-debug-swarmcore2.2.0-routingbench1.1.3` | the former name of the same image (the adapter's version under `swarmcore`), still moved with it |
 
 Use the image's paths for the prebuilt modules, listed first, and your own

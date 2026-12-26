@@ -41,7 +41,8 @@ also tagged under its full number):
     ubuntu   :<ver>-<profile>, and :<ver> for `default`
     others   :<ver>-<os>-<profile>, and :<ver>-<os> for `default`
     patched  :<ver>-<profile>-patched (ubuntu only)
-    every one of those also gets an immutable -<sha7> twin
+    every one of those also gets an immutable -<sha7> twin (promote_tags.py
+             adds -r<run id>-<attempt> to it when the twin names another digest)
     the supported release also: :latest-<profile> / :latest-<os>-<profile>,
              and :latest (ubuntu default) / :latest-<os>; a patched image
              :latest-<profile>-patched

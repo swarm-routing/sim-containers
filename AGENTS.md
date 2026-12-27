@@ -45,7 +45,7 @@ test/fixtures/                    swarm-hello (smoke), manet-canary (integration
 .trivyignore, .hadolint.yaml      accepted Dockerfile findings; hadolint settings
 .github/workflows/                publish-images.yml (build, test by digest, promote, sign; `images gate`), publish-protocol-images.yml (ns3-protocol-dev), container-security.yml,
                                   os-refresh.yml (daily scan, dispatches publish-images' `refresh`, #218),
-                                  pr-title.yml, release.yml, candidates-cleanup.yml, licence.yml, sync-labels.yml; org-managed: org-sync.yml,
+                                  docs-examples.yml (the CI guide's examples, #16), pr-title.yml, release.yml, candidates-cleanup.yml, licence.yml, sync-labels.yml; org-managed: org-sync.yml,
                                   review-gate.yml, dco.yml, scorecard.yml; .github/ISSUE_TEMPLATE/ (+ image-request.yml)
 ```
 

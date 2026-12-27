@@ -2,15 +2,16 @@
 
 The `ghcr.io/swarm-routing/ns3-dev` images hold ns-3 already configured and
 built, so a CI job compiles only your contrib module. They are public: no
-login and no token. This page is for any ns-3 project; the jobs on it run in
-this repository's CI
+login and no token. This page is for any ns-3 project; its GitHub Actions jobs
+and its `docker run` command run in this repository's CI
 ([`docs-examples.yml`](../../.github/workflows/docs-examples.yml)) on its small
 test module, `swarm-hello`.
 
 In every example, replace `swarm-hello=test/fixtures/swarm-hello` with
 `<name>=<directory>`: the name in your module's `build_lib(LIBNAME …)` and the
-directory that holds its `CMakeLists.txt` (`.` when that is the repository's
-root). `ns3-build-contrib` builds it and, with `--test`, runs the test suite of
+directory that holds its `CMakeLists.txt`. When that is the repository's root,
+the directory is `.` in the GitHub and GitLab jobs, which start in the
+checkout, and `/src` in the `docker run` command. `ns3-build-contrib` builds it and, with `--test`, runs the test suite of
 the same name; its other options are in the README's
 [Building a contrib module](../../README.md#building-a-contrib-module).
 
@@ -25,7 +26,7 @@ jobs:
   module:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    container: ghcr.io/swarm-routing/ns3-dev:3.49-debug
+    container: ghcr.io/swarm-routing/ns3-dev:latest-debug
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,7 +34,9 @@ jobs:
       - run: ns3-build-contrib --test swarm-hello=test/fixtures/swarm-hello
 ```
 
-`debug` is the profile to start with: ns-3's asserts and logs are on.
+`debug` is the profile to start with: ns-3's asserts and logs are on. `latest`
+is the release ns-3 supports; [Which tag to use](#which-tag-to-use) has the
+others.
 
 ## GitHub Actions: several releases and the sanitizers
 
@@ -95,12 +98,13 @@ permissions:
   contents: read
 jobs:
   ns3:
-    uses: swarm-routing/.github/.github/workflows/reusable-ns3-ci.yml@main
+    uses: swarm-routing/.github/.github/workflows/reusable-ns3-ci.yml@5784e9bb4dec301e227a7cf1a620132b8bc884a6 # main@2026-12-27
     with:
       modules: my-module=ns3
 ```
 
-`modules` is the only required input. The ones most often set:
+The workflow is pinned to a commit, as every action should be; take the newest
+commit of that repository's `main`. `modules` is the only required input. The ones most often set:
 
 | Input | Default | What it does |
 |---|---|---|
@@ -139,11 +143,12 @@ Run it from the repository's root:
 
 ```sh
 set -eu
-docker run --rm -v "$PWD:/src:ro" ghcr.io/swarm-routing/ns3-dev:3.49-debug \
+docker run --rm -v "$PWD:/src:ro" ghcr.io/swarm-routing/ns3-dev:latest-debug \
     ns3-build-contrib --test swarm-hello=/src/test/fixtures/swarm-hello
 ```
 
-The checkout is mounted read-only: everything the build writes stays in the
+The checkout is at `/src`, so a module in a subdirectory is `/src/<directory>`.
+It is mounted read-only: everything the build writes stays in the
 container and goes with it. The exit status is the build's or the tests'.
 
 ## Which tag to use

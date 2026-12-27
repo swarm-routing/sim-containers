@@ -3,9 +3,11 @@
 name: Docs examples
 
 # The examples of docs/guides/ci-cd.md, run on the published images (#16). The
-# guide quotes the jobs `module` and `matrix` from this file and `script` runs
-# the guide's `docker run` block itself; `quoted` fails when the two differ.
-# No harden-runner in `module` and `matrix`: it does not run inside a job
+# guide prints the jobs `module` and `matrix` and the command of `script` as
+# they are in this file; `quoted` fails when the two differ. Nothing is run
+# from the guide itself. Pull requests run on latest-* only; `matrix`, which
+# has older releases, runs on demand (swarm-routing/.github invariant 7).
+# No harden-runner in the container jobs: it does not run inside a job
 # container, and a reader's job has none.
 on:
   pull_request:
@@ -37,25 +39,44 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Compare the guide's jobs with this file's
+      - name: Compare the guide's examples with this file's
         run: |
           python3 - <<'PY'
-          import re, sys
-          def norm(text):  # an action's version may differ: Dependabot bumps only the workflow
-              return re.sub(r"(uses: [\w./-]+)@.*", r"\1", text)
+          import re, sys, textwrap
+          ON_DEMAND = "    if: github.event_name == 'workflow_dispatch'\n"  # this file's `matrix` only
+          def jobs(text):  # [(id, whole job)] of a workflow's text
+              text = text.split("\njobs:\n", 1)[1]
+              found = re.findall(r"^  ([\w-]+):\n((?:(?:    .*)?\n)*)", text, re.M)
+              # an action's version may differ: Dependabot bumps only the workflow
+              return [(name, re.sub(r"(uses: actions/[\w-]+)@.*", r"\1", body).strip("\n")) for name, body in found]
           guide = open("docs/guides/ci-cd.md", encoding="utf-8").read()
-          workflow = norm(open(".github/workflows/docs-examples.yml", encoding="utf-8").read())
-          jobs = re.findall(r"^```yaml\n.*?^jobs:\n(.*?)^```$", guide, re.M | re.S)
-          quoted = [j for j in jobs if re.match(r"  (module|matrix):\n", j)]
-          bad = [j.split("\n")[0].strip() for j in quoted if norm(j) not in workflow]
-          print(f"{len(quoted)} quoted job(s), differing: {bad or 'none'}")
-          sys.exit(len(quoted) != 2 or bool(bad))
+          workflow = open(".github/workflows/docs-examples.yml", encoding="utf-8").read()
+          real = dict(jobs(workflow.replace(ON_DEMAND, "")))
+          blocks = re.findall(r"^```yaml\n(.*?)^```$", guide, re.M | re.S)
+          printed = [job for b in blocks if "\njobs:\n" in b for job in jobs(b)]
+          bad = [n for n in ("module", "matrix") if [body for name, body in printed if name == n] != [real[n]]]
+          command = textwrap.dedent(real["script"].split("        run: |\n", 1)[1]).strip()
+          if [b.strip() for b in re.findall(r"^```sh\n(.*?)^```$", guide, re.M | re.S)] != [command]:
+              bad.append("script")
+          print("differing or not printed exactly once:", ", ".join(bad) or "none")
+          sys.exit(bool(bad))
           PY
 
   module:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    container: ghcr.io/swarm-routing/ns3-dev:3.49-debug
+    container: ghcr.io/swarm-routing/ns3-dev:latest-debug
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ns3-build-contrib --test swarm-hello=test/fixtures/swarm-hello
+
+  sanitized:  # `module` on the sanitized image; `matrix` has this leg on demand
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: ghcr.io/swarm-routing/ns3-dev:latest-sanitized
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -63,6 +84,7 @@ jobs:
       - run: ns3-build-contrib --test swarm-hello=test/fixtures/swarm-hello
 
   matrix:
+    if: github.event_name == 'workflow_dispatch'
     name: ns-${{ matrix.ns3 }} ${{ matrix.profile }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -94,9 +116,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Run the block as the guide prints it
+      - name: The command the guide prints
         run: |
-          awk '/^```sh$/ {p = 1; next} /^```$/ {p = 0} p' docs/guides/ci-cd.md > ci.sh
-          grep -q 'docker run' ci.sh
-          cat ci.sh
-          sh ci.sh
+          set -eu
+          docker run --rm -v "$PWD:/src:ro" ghcr.io/swarm-routing/ns3-dev:latest-debug \
+              ns3-build-contrib --test swarm-hello=/src/test/fixtures/swarm-hello

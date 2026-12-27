@@ -3,9 +3,9 @@
 name: Docs examples
 
 # The examples of docs/guides/ci-cd.md, run on the published images (#16). The
-# guide prints the jobs `module` and `matrix` and the command of `script` as
+# guide prints the jobs `module`, `matrix` and `cached` and the command of `script` as
 # they are in this file; `quoted` fails when the two differ. Nothing is run
-# from the guide itself. Pull requests run on latest-* only; `matrix`, which
+# from the guide itself. A step named `Test only: ...` is not in the guide. Pull requests run on latest-* only; `matrix`, which
 # has older releases, runs on demand (swarm-routing/.github invariant 7).
 # No harden-runner in the container jobs: it does not run inside a job
 # container, and a reader's job has none.
@@ -51,13 +51,17 @@ jobs:
               return [(name, re.sub(r"(uses: actions/[\w-]+)@.*", r"\1", body).strip("\n")) for name, body in found]
           guide = open("docs/guides/ci-cd.md", encoding="utf-8").read()
           workflow = open(".github/workflows/docs-examples.yml", encoding="utf-8").read()
-          real = dict(jobs(workflow.replace(ON_DEMAND, "")))
+          TEST_ONLY = r"      - name: 'Test only: .*\n(?:        .*\n)*"
+          real = dict(jobs(re.sub(TEST_ONLY, "", workflow.replace(ON_DEMAND, ""))))
           blocks = re.findall(r"^```yaml\n(.*?)^```$", guide, re.M | re.S)
           printed = [job for b in blocks if "\njobs:\n" in b for job in jobs(b)]
-          bad = [n for n in ("module", "matrix") if [body for name, body in printed if name == n] != [real[n]]]
+          bad = [n for n in ("module", "matrix", "cached") if [body for name, body in printed if name == n] != [real[n]]]
           command = textwrap.dedent(real["script"].split("        run: |\n", 1)[1]).strip()
           if [b.strip() for b in re.findall(r"^```sh\n(.*?)^```$", guide, re.M | re.S)] != [command]:
               bad.append("script")
+          top = re.search(r"<<'CMAKE'\n(.*?)^ *CMAKE$", workflow.split("\n  cached:\n")[1], re.M | re.S)
+          if re.findall(r"^```cmake\n(.*?)^```$", guide, re.M | re.S) != [textwrap.dedent(top[1])]:
+              bad.append("the CMake lines")
           print("differing or not printed exactly once:", ", ".join(bad) or "none")
           sys.exit(bool(bad))
           PY
@@ -102,6 +106,47 @@ jobs:
         with:
           persist-credentials: false
       - run: ns3-build-contrib --test swarm-hello=test/fixtures/swarm-hello
+
+  cached:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: ghcr.io/swarm-routing/ns3-dev:latest-debug
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install ccache where ns-3 does not find it
+        timeout-minutes: 5
+        run: |
+          for _ in 1 2 3; do apt-get update --error-on=any && break; sleep 10; done
+          apt-get install -y --no-install-recommends ccache
+          mkdir -p /usr/local/lib/ccache
+          mv /usr/bin/ccache /usr/local/lib/ccache/
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-latest-debug-${{ github.sha }}
+          restore-keys: ccache-latest-debug-
+      - name: 'Test only: the guide''s CMake lines on top of the test module'
+        run: |
+          cat > /tmp/top.cmake <<'CMAKE'
+          if(EXISTS "$ENV{MODULE_CCACHE}")
+            set(CMAKE_CXX_COMPILER_LAUNCHER "$ENV{MODULE_CCACHE}")
+          endif()
+          CMAKE
+          cat /tmp/top.cmake test/fixtures/swarm-hello/CMakeLists.txt > /tmp/CMakeLists.txt
+          cp /tmp/CMakeLists.txt test/fixtures/swarm-hello/CMakeLists.txt
+      - name: Build the module through ccache
+        run: |
+          export MODULE_CCACHE=/usr/local/lib/ccache/ccache
+          export CCACHE_DIR="$PWD/.ccache" CCACHE_MAXSIZE=500M
+          "$MODULE_CCACHE" --zero-stats
+          ns3-build-contrib --test swarm-hello=test/fixtures/swarm-hello
+          "$MODULE_CCACHE" --show-stats
+      - name: 'Test only: ccache saw the two files of the module and nothing of ns-3'
+        run: |
+          stats=$(CCACHE_DIR="$PWD/.ccache" /usr/local/lib/ccache/ccache --print-stats)
+          echo "$stats" | awk '/^(direct_cache_hit|preprocessed_cache_hit|cache_miss)\t/ { n += $2 } END { print n + 0, "files"; exit n != 2 }'
 
   script:
     name: the guide's docker run script

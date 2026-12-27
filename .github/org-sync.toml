@@ -55,7 +55,7 @@ same name; set `NAME` and `VERSION` to the release you downloaded:
 ```bash
 NAME=sim-containers VERSION=1.1.0   # v1.0.0: NAME=ns3-containers VERSION=1.0.0
 SIGNER=swarm-routing/.github/.github/workflows/reusable-release.yml
-sha256sum -c SHA256SUMS --ignore-missing
+grep " ${NAME}-${VERSION}.tar.gz$" SHA256SUMS | sha256sum -c -
 gh attestation verify "${NAME}-${VERSION}.tar.gz" --repo "swarm-routing/${NAME}" --signer-workflow "$SIGNER"
 # offline: fetch the trusted root while online (gh attestation trusted-root > trusted_root.jsonl)
 gh attestation verify "${NAME}-${VERSION}.tar.gz" --repo "swarm-routing/${NAME}" --signer-workflow "$SIGNER" \\

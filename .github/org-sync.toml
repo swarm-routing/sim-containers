@@ -44,7 +44,34 @@ current image alone. The
 CycloneDX SBOM is attested the same way: add
 `--predicate-type https://cyclonedx.org/bom`. For a
 published number, pin an immutable `-<sha7>` tag or a digest, never a
-rolling tag."""
+rolling tag.
+
+A [release](https://github.com/swarm-routing/sim-containers/releases) ships
+the image pipeline's source tarball, `SHA256SUMS`, a CycloneDX SBOM, and the
+build provenance as a Sigstore bundle for offline checks. The files carry the
+name the repository had when the release was built, and `--repo` takes that
+same name; set `NAME` and `VERSION` to the release you downloaded:
+
+```bash
+NAME=sim-containers VERSION=1.1.0   # v1.0.0: NAME=ns3-containers VERSION=1.0.0
+SIGNER=swarm-routing/.github/.github/workflows/reusable-release.yml
+sha256sum -c SHA256SUMS --ignore-missing
+gh attestation verify "${NAME}-${VERSION}.tar.gz" --repo "swarm-routing/${NAME}" --signer-workflow "$SIGNER"
+# offline: fetch the trusted root while online (gh attestation trusted-root > trusted_root.jsonl)
+gh attestation verify "${NAME}-${VERSION}.tar.gz" --repo "swarm-routing/${NAME}" --signer-workflow "$SIGNER" \\
+  --bundle "${NAME}-${VERSION}.sigstore.json" --custom-trusted-root trusted_root.jsonl
+# the SBOM file: prints true, exit 0, only when it equals the signed one
+gh attestation verify "${NAME}-${VERSION}.tar.gz" --repo "swarm-routing/${NAME}" --signer-workflow "$SIGNER" \\
+  --predicate-type https://cyclonedx.org/bom --format json > signed.json &&
+  jq -ne --slurpfile signed signed.json --slurpfile file "${NAME}-${VERSION}.cdx.json" \\
+    '($file | length) == 1 and any($signed[0][]; .verificationResult.statement.predicate == $file[0])'
+```
+
+The signer is the org's reusable release workflow, not this repository, so
+each command names it with `--signer-workflow`. The SBOM's attestation is
+signed for the tarball and contains the SBOM: verifying it alone says nothing
+about the downloaded `.cdx.json`, so the last command compares the two
+(it needs `jq`). The offline bundle holds the provenance only."""
 licence_badge = "MIT OR GPL-2.0-only tooling"
 image = "ns3-dev"
 dockerfile = "docker/Dockerfile"

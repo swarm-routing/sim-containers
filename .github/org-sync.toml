@@ -64,7 +64,7 @@ gh attestation verify "${NAME}-${VERSION}.tar.gz" --repo "swarm-routing/${NAME}"
 gh attestation verify "${NAME}-${VERSION}.tar.gz" --repo "swarm-routing/${NAME}" --signer-workflow "$SIGNER" \\
   --predicate-type https://cyclonedx.org/bom --format json > signed.json &&
   jq -ne --slurpfile signed signed.json --slurpfile file "${NAME}-${VERSION}.cdx.json" \\
-    'any($signed[0][]; .verificationResult.statement.predicate == $file[0])'
+    '($file | length) == 1 and any($signed[0][]; .verificationResult.statement.predicate == $file[0])'
 ```
 
 The signer is the org's reusable release workflow, not this repository, so

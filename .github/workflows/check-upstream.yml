@@ -1,0 +1,69 @@
+# Copyright (c) 2026 Daniel Joppi (https://github.com/swarm-routing)
+# SPDX-License-Identifier: MIT OR GPL-2.0-only
+name: Check upstream
+
+# Once a day: has ns-3 tagged a release, or a patch release, whose images are
+# not published in full (#31, #149)? ns-3 has no security advisory feed: a fix
+# arrives as a patch tag. This workflow only looks (tools/ns3_matrix.py
+# --missing-only: one `git ls-remote` and anonymous registry HEADs) and, when a
+# required image is missing, dispatches publish-images.yml with
+# `missing-only: true` on main. It builds and tags nothing itself, so every run
+# that publishes stays in that workflow's one concurrency group, one at a time;
+# the dispatched run looks again when its turn comes and builds nothing if a
+# run before it published the release.
+#
+# A concurrency group keeps one waiting run, and a new one replaces it. So
+# while a run on main waits behind another, nothing is dispatched: the next
+# day's check tries again.
+on:
+  schedule:
+    - cron: '17 3 * * *'   # daily 03:17 UTC
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-upstream
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/ns3-dev
+
+jobs:
+  check:
+    name: dispatch a build when a release is not published in full
+    if: github.repository == 'swarm-routing/sim-containers'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write   # list and dispatch publish-images.yml's runs
+    steps:
+      - name: Harden the runner (audit egress)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        timeout-minutes: 2  # its download and start take seconds (swarm-routing/.github#164)
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 3
+        with:
+          persist-credentials: false
+      # The workflow token's dispatch starts a run (workflow_dispatch is exempt
+      # from GitHub's no-recursion rule). Not the org bot's: os-refresh reads
+      # the bot's last dispatch as the last automated refresh.
+      - name: Check, and dispatch the build when needed
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          matrix=$(python3 tools/ns3_matrix.py --image "$IMAGE" --missing-only --summary "$GITHUB_STEP_SUMMARY")
+          [ "$(jq '.include | length' <<< "$matrix")" != 0 ] || exit 0
+          workflow="repos/$GITHUB_REPOSITORY/actions/workflows/publish-images.yml"
+          unfinished=$(gh api "$workflow/runs?branch=main&per_page=30" \
+            --jq '[.workflow_runs[] | select(.status != "completed")] | length')
+          if [ "$unfinished" -ge 2 ]; then
+            echo "Not dispatched: $unfinished publish-images.yml runs on main are unfinished, and a dispatch would replace the waiting one. The next daily check tries again." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh api -X POST "$workflow/dispatches" -f ref=main -f 'inputs[missing-only]=true'
+          echo "Dispatched publish-images.yml with missing-only on main." | tee -a "$GITHUB_STEP_SUMMARY"

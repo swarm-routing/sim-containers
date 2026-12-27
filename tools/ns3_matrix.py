@@ -83,8 +83,8 @@ release but the supported one, so a refresh never rebuilds history as a side
 effect (an older release is rebuilt only by an on-demand --versions build).
 
 --missing-only keeps only the releases that are not yet published in full
-(anonymous GHCR check): the scheduled run builds a new release once, and
-builds it again while a required image of it is missing (#149). A release is
+(anonymous GHCR check): check-upstream.yml has a new release built once, and
+built again while a required image of it is missing (#149). A release is
 published when every required (non-experimental) image of its plan has its
 own versioned tag under the release's full number (:3.50-debug,
 :3.50-debian, ...: `own_tag`), not only the plain :<full-version> tag, which

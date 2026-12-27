@@ -126,7 +126,7 @@ and hadolint's go to the repository's code scanning alerts.
 | `publish-images.yml` | `downstream canary` | the org's modules build and pass on the Ubuntu debug candidate | no on a PR; gates `latest-*` on `main` |
 | `container-security.yml` | `hadolint`, `trivy-config` | the Dockerfile's lint and configuration scan | no (`hadolint` fails on a warning) |
 | `licence.yml` | `headers / licence` | licence headers | yes |
-| `docs-examples.yml` | `the guide quotes these jobs`, `module`, `sanitized`, `cached`, `the guide's docker run script` | the examples of [guides/ci-cd.md](guides/ci-cd.md) run on the published images, when the guide or what it uses changes | no |
+| `docs-examples.yml` | `the guide quotes these jobs`, `module`, `cached`, `the guide's docker run script` | the examples of [guides/ci-cd.md](guides/ci-cd.md) run on the published images, when the guide or what it uses changes | no |
 | `candidates-cleanup.yml` | | daily: deletes stale candidate images and caches | no (scheduled) |
 | `org-sync.yml` | `check / org-sync` | the org-managed files match the templates | yes |
 | `pr-title.yml` | `title / title` | the PR title is a lowercase Conventional Commit | yes |

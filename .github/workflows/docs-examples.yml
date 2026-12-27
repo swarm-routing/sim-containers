@@ -76,17 +76,6 @@ jobs:
           persist-credentials: false
       - run: ns3-build-contrib --test swarm-hello=test/fixtures/swarm-hello
 
-  sanitized:  # `module` on the sanitized image; `matrix` has this leg on demand
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    container: ghcr.io/swarm-routing/ns3-dev:latest-sanitized
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: ns3-build-contrib --test swarm-hello=test/fixtures/swarm-hello
-
   matrix:
     if: github.event_name == 'workflow_dispatch'
     name: ns-${{ matrix.ns3 }} ${{ matrix.profile }}

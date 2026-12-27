@@ -74,7 +74,10 @@ jobs:
   profile. The supported release has all four; most older ones have `default`
   and `debug` only (README, [Which image](../../README.md#which-image)).
 
-Your module is compiled with the C++ standard of the ns-3 release:
+Your module is compiled with the C++ standard of the ns-3 release
+(`CMAKE_CXX_STANDARD_MINIMUM` in ns-3's
+[CMake macros](https://gitlab.com/nsnam/ns-3-dev/-/blob/ns-3.41/build-support/macros-and-definitions.cmake),
+here of 3.41):
 
 | ns-3 | Standard |
 |---|---|
@@ -96,6 +99,7 @@ name: CI
 on: [push, pull_request]
 permissions:
   contents: read
+  packages: read   # the called workflow asks for it; without it GitHub refuses the run
 jobs:
   ns3:
     uses: swarm-routing/.github/.github/workflows/reusable-ns3-ci.yml@5784e9bb4dec301e227a7cf1a620132b8bc884a6 # main@2026-12-27
@@ -176,9 +180,18 @@ gh attestation verify oci://ghcr.io/swarm-routing/ns3-dev:3.49-debug --owner swa
 
 ## Speed and disk
 
-- **The pull is most of a short job.** Compressed sizes of the 3.49 Ubuntu
-  images on 2026-12-27: `optimized` 0.3 GB, `debug` 0.7 GB, `sanitized` 1.1 GB.
-  `debug` takes 2.7 GB unpacked.
+- **The pull is most of a short job**, and the unpacked image takes the
+  runner's disk. The 3.49 Ubuntu images on 2026-12-27:
+
+  | Profile | Download | On disk |
+  |---|---|---|
+  | `optimized` | 0.3 GB | 0.8 GB |
+  | `debug` | 0.7 GB | 2.8 GB |
+  | `sanitized` | 1.1 GB | 6.3 GB |
+
+  GitHub lists 14 GB of disk for its standard Linux runners, so use one image
+  per job, as the matrix above does. On your own runner, remove old images from
+  time to time (`docker image prune -a` removes every image no container uses).
 - **ns-3 itself must not be rebuilt.** The log's `[n/total]` counter is small,
   a few steps for a small module. Hundreds of steps mean that ns-3 is being
   compiled again, because its compile commands changed. So do not run
@@ -186,6 +199,10 @@ gh attestation verify oci://ghcr.io/swarm-routing/ns3-dev:3.49-debug --owner swa
 - **Do not install ccache in the job before the build.** ns-3's CMake uses
   ccache whenever it finds it, which changes the compile command of every file
   and rebuilds all of ns-3.
+- **What is cached:** ns-3 comes built in the image, so do not cache its tree.
+  Your module is compiled from scratch in every job. For a small one that takes
+  seconds; this page has no tested recipe yet for caching a large one
+  ([#16](https://github.com/swarm-routing/sim-containers/issues/16)).
 - **`--modules` with a stock module outside the image's list** compiles that
   module in every job. If you need it, [ask for it in the image](../../README.md#need-another-distribution-version-or-compiler).
 

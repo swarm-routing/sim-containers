@@ -244,6 +244,9 @@ stays incremental:
 The org's `reusable-ns3-ci.yml` turns them on with its `strict-warnings` and
 `coverage` inputs.
 
+For your project's CI (GitHub Actions, GitLab, plain `docker run`), see
+[docs/guides/ci-cd.md](docs/guides/ci-cd.md).
+
 The name must match the module's `build_lib(LIBNAME …)`; `core` and stock
 module names are refused. CI repos use
 [`reusable-ns3-ci.yml`](https://github.com/swarm-routing/.github/blob/main/.github/workflows/reusable-ns3-ci.yml)

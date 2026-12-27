@@ -1,0 +1,192 @@
+# ns-3 CI with the ns3-dev images
+
+The `ghcr.io/swarm-routing/ns3-dev` images hold ns-3 already configured and
+built, so a CI job compiles only your contrib module. They are public: no
+login and no token. This page is for any ns-3 project; the jobs on it run in
+this repository's CI
+([`docs-examples.yml`](../../.github/workflows/docs-examples.yml)) on its small
+test module, `swarm-hello`.
+
+In every example, replace `swarm-hello=test/fixtures/swarm-hello` with
+`<name>=<directory>`: the name in your module's `build_lib(LIBNAME …)` and the
+directory that holds its `CMakeLists.txt` (`.` when that is the repository's
+root). `ns3-build-contrib` builds it and, with `--test`, runs the test suite of
+the same name; its other options are in the README's
+[Building a contrib module](../../README.md#building-a-contrib-module).
+
+## GitHub Actions: one job
+
+```yaml
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  module:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: ghcr.io/swarm-routing/ns3-dev:3.49-debug
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ns3-build-contrib --test swarm-hello=test/fixtures/swarm-hello
+```
+
+`debug` is the profile to start with: ns-3's asserts and logs are on.
+
+## GitHub Actions: several releases and the sanitizers
+
+```yaml
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  matrix:
+    name: ns-${{ matrix.ns3 }} ${{ matrix.profile }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { ns3: '3.40', profile: debug }      # C++17
+          - { ns3: '3.42', profile: debug }      # C++20
+          - { ns3: '3.49', profile: debug }      # C++23
+          - { ns3: '3.49', profile: sanitized }
+    container: ghcr.io/swarm-routing/ns3-dev:${{ matrix.ns3 }}-${{ matrix.profile }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ns3-build-contrib --test swarm-hello=test/fixtures/swarm-hello
+```
+
+- `fail-fast: false` lets every leg finish, so you see whether a failure
+  belongs to one release or to all of them.
+- The `sanitized` leg finds out-of-bounds accesses, use-after-free, leaks and
+  undefined behaviour. It is slower and its image is the largest.
+- List the legs instead of crossing two lists: not every release has every
+  profile. The supported release has all four; most older ones have `default`
+  and `debug` only (README, [Which image](../../README.md#which-image)).
+
+Your module is compiled with the C++ standard of the ns-3 release:
+
+| ns-3 | Standard |
+|---|---|
+| 3.40 | C++17 |
+| 3.41 to 3.45 | C++20 |
+| 3.46 to 3.49 | C++23 |
+
+So a module that supports 3.40 must compile as C++17. Guard newer features by
+`__cplusplus`, and API changes by ns-3 version;
+[`swarm-hello`](../../test/fixtures/swarm-hello/CMakeLists.txt) does both.
+
+## The org's reusable workflow
+
+Repositories of swarm-routing call one workflow instead. It adds the format,
+licence-header and coverage checks:
+
+```yaml
+name: CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  ns3:
+    uses: swarm-routing/.github/.github/workflows/reusable-ns3-ci.yml@main
+    with:
+      modules: my-module=ns3
+```
+
+`modules` is the only required input. The ones most often set:
+
+| Input | Default | What it does |
+|---|---|---|
+| `dependencies` | none | modules to build first, one `name=owner/repo@ref[:subdir]` per line |
+| `ns3-versions` | `["latest"]` | the releases to build on |
+| `profiles` | `["debug", "sanitized"]` | the image profiles |
+| `test-suites` | one per module | the `test.py` suites |
+| `run` | none | programs to run as smoke tests, one per line |
+| `strict-warnings` | `false` | your module's warnings are errors |
+| `coverage` | `false` | reports line and branch coverage |
+| `format` | `true` | checks the format with clang-format 18 |
+
+The [workflow file](https://github.com/swarm-routing/.github/blob/main/.github/workflows/reusable-ns3-ci.yml)
+documents every input. Its licence-header check expects the org's headers, so
+an outside project is better served by the two jobs above.
+
+## GitLab CI
+
+```yaml
+module:
+  image: ghcr.io/swarm-routing/ns3-dev:$NS3-$PROFILE
+  timeout: 30 minutes
+  parallel:
+    matrix:
+      - NS3: ['3.42', '3.49']
+        PROFILE: debug
+      - NS3: '3.49'
+        PROFILE: sanitized
+  script:
+    - ns3-build-contrib --test swarm-hello=test/fixtures/swarm-hello
+```
+
+## Any other CI: `docker run`
+
+Run it from the repository's root:
+
+```sh
+set -eu
+docker run --rm -v "$PWD:/src:ro" ghcr.io/swarm-routing/ns3-dev:3.49-debug \
+    ns3-build-contrib --test swarm-hello=/src/test/fixtures/swarm-hello
+```
+
+The checkout is mounted read-only: everything the build writes stays in the
+container and goes with it. The exit status is the build's or the tests'.
+
+## Which tag to use
+
+- **CI that follows ns-3:** `latest-debug` and `latest-sanitized`. They move to
+  a new ns-3 release when it is published here, so your CI meets it early.
+- **CI that stays on one release:** `3.49-debug`. For the supported release the
+  tag still moves when the image is rebuilt, for example with OS security
+  fixes.
+- **Anything that produces a published number:** an immutable tag, `3.49-optimized-<sha7>`,
+  or the digest. It never changes.
+
+To check that an image was built and signed by this repository's workflow
+(cosign 3 or later):
+
+```bash
+cosign verify \
+  --certificate-identity-regexp '^https://github\.com/swarm-routing/(sim|ns3)-containers/\.github/workflows/publish-images\.yml@refs/heads/main$' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  ghcr.io/swarm-routing/ns3-dev:3.49-debug
+gh attestation verify oci://ghcr.io/swarm-routing/ns3-dev:3.49-debug --owner swarm-routing
+```
+
+[SECURITY.md](../../SECURITY.md#verifying-what-it-ships) explains both.
+
+## Speed and disk
+
+- **The pull is most of a short job.** Compressed sizes of the 3.49 Ubuntu
+  images on 2026-12-27: `optimized` 0.3 GB, `debug` 0.7 GB, `sanitized` 1.1 GB.
+  `debug` takes 2.7 GB unpacked.
+- **ns-3 itself must not be rebuilt.** The log's `[n/total]` counter is small,
+  a few steps for a small module. Hundreds of steps mean that ns-3 is being
+  compiled again, because its compile commands changed. So do not run
+  `./ns3 configure` with other flags; `ns3-build-contrib` uses the image's own.
+- **Do not install ccache in the job before the build.** ns-3's CMake uses
+  ccache whenever it finds it, which changes the compile command of every file
+  and rebuilds all of ns-3.
+- **`--modules` with a stock module outside the image's list** compiles that
+  module in every job. If you need it, [ask for it in the image](../../README.md#need-another-distribution-version-or-compiler).
+
+## Benchmarks
+
+Use the `optimized` profile, on an immutable tag, in a job you start by hand or
+on a schedule. Keep it out of pull requests: it has no asserts and no logs, so
+it hides the errors that CI is there to find, and timings on shared runners
+vary.

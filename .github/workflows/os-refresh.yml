@@ -51,7 +51,7 @@ env:
   # Same pin as test/run.sh's security stage and publish-images.yml.
   TRIVY: ghcr.io/aquasecurity/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
   # swarm-routing/.github's ci-tools image, promoted from fe683ae (swarm-routing/.github#712, cmd/os-refresh)
-  CI_TOOLS: ghcr.io/swarm-routing/ci-tools@sha256:66694fb3c4bf46a8b9ede940b34993f7778446eff83d5708bdc919c2bd4c5698
+  CI_TOOLS: ghcr.io/swarm-routing/ci-tools@sha256:616dd40c8314d11a58639dc34f7e7a9002d9989fe52eac994d07d9b935a17b42
 
 jobs:
   scan:
@@ -109,7 +109,7 @@ jobs:
           done < "$RUNNER_TEMP/tags.txt"
           ls reports/*.json > /dev/null 2>&1 || { echo "::error::no image could be scanned"; exit 1; }
       - name: Pull the ci-tools image (with retries)
-        uses: swarm-routing/.github/.github/actions/pull-ci-tools@9edaf97923a408b72e22d7ec658a8e5a7ed604af # main@2026-12-25
+        uses: swarm-routing/.github/.github/actions/pull-ci-tools@44726175779aace102ed333be5b29a1891af36a8 # main@2026-12-27
         timeout-minutes: 3   # a pull of about 15 MB and up to 90 s of retries
         with:
           image: ${{ env.CI_TOOLS }}
@@ -117,7 +117,7 @@ jobs:
         id: bot
         continue-on-error: true
         timeout-minutes: 2
-        uses: swarm-routing/.github/.github/actions/bot-token@9edaf97923a408b72e22d7ec658a8e5a7ed604af # main@2026-12-25
+        uses: swarm-routing/.github/.github/actions/bot-token@44726175779aace102ed333be5b29a1891af36a8 # main@2026-12-27
         with:
           app-id: ${{ secrets.BOT_APP_ID }}
           private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}

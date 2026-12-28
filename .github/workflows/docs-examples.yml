@@ -1,0 +1,123 @@
+# Copyright (c) 2026 Daniel Joppi (https://github.com/swarm-routing)
+# SPDX-License-Identifier: MIT OR GPL-2.0-only
+name: Docs examples
+
+# The examples of docs/guides/ci-cd.md, run on the published images (#16). The
+# guide prints the jobs `module` and `matrix` and the command of `script` as
+# they are in this file; `quoted` fails when the two differ. Nothing is run
+# from the guide itself. Pull requests run on latest-* only; `matrix`, which
+# has older releases, runs on demand (swarm-routing/.github invariant 7).
+# No harden-runner in the container jobs: it does not run inside a job
+# container, and a reader's job has none.
+on:
+  pull_request:
+    paths:
+      - docs/guides/ci-cd.md
+      - .github/workflows/docs-examples.yml
+      - docker/scripts/build-contrib.sh
+      - test/fixtures/swarm-hello/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-examples-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quoted:
+    name: the guide quotes these jobs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Harden the runner (audit egress)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        timeout-minutes: 2
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the guide's examples with this file's
+        run: |
+          python3 - <<'PY'
+          import re, sys, textwrap
+          ON_DEMAND = "    if: github.event_name == 'workflow_dispatch'\n"  # this file's `matrix` only
+          def jobs(text):  # [(id, whole job)] of a workflow's text
+              text = text.split("\njobs:\n", 1)[1]
+              found = re.findall(r"^  ([\w-]+):\n((?:(?:    .*)?\n)*)", text, re.M)
+              # an action's version may differ: Dependabot bumps only the workflow
+              return [(name, re.sub(r"(uses: actions/[\w-]+)@.*", r"\1", body).strip("\n")) for name, body in found]
+          guide = open("docs/guides/ci-cd.md", encoding="utf-8").read()
+          workflow = open(".github/workflows/docs-examples.yml", encoding="utf-8").read()
+          real = dict(jobs(workflow.replace(ON_DEMAND, "")))
+          blocks = re.findall(r"^```yaml\n(.*?)^```$", guide, re.M | re.S)
+          printed = [job for b in blocks if "\njobs:\n" in b for job in jobs(b)]
+          bad = [n for n in ("module", "matrix") if [body for name, body in printed if name == n] != [real[n]]]
+          command = textwrap.dedent(real["script"].split("        run: |\n", 1)[1]).strip()
+          if [b.strip() for b in re.findall(r"^```sh\n(.*?)^```$", guide, re.M | re.S)] != [command]:
+              bad.append("script")
+          print("differing or not printed exactly once:", ", ".join(bad) or "none")
+          sys.exit(bool(bad))
+          PY
+
+  module:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: ghcr.io/swarm-routing/ns3-dev:latest-debug
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ns3-build-contrib --test swarm-hello=test/fixtures/swarm-hello
+
+  sanitized:  # `module` on the sanitized image; `matrix` has this leg on demand
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: ghcr.io/swarm-routing/ns3-dev:latest-sanitized
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ns3-build-contrib --test swarm-hello=test/fixtures/swarm-hello
+
+  matrix:
+    if: github.event_name == 'workflow_dispatch'
+    name: ns-${{ matrix.ns3 }} ${{ matrix.profile }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { ns3: '3.40', profile: debug }      # C++17
+          - { ns3: '3.42', profile: debug }      # C++20
+          - { ns3: '3.49', profile: debug }      # C++23
+          - { ns3: '3.49', profile: sanitized }
+    container: ghcr.io/swarm-routing/ns3-dev:${{ matrix.ns3 }}-${{ matrix.profile }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ns3-build-contrib --test swarm-hello=test/fixtures/swarm-hello
+
+  script:
+    name: the guide's docker run script
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Harden the runner (audit egress)
+        uses: step-security/harden-runner@aebdcf6156ab6691adf63218240e476564a1ed4c # v2.23.0
+        timeout-minutes: 2
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The command the guide prints
+        run: |
+          set -eu
+          docker run --rm -v "$PWD:/src:ro" ghcr.io/swarm-routing/ns3-dev:latest-debug \
+              ns3-build-contrib --test swarm-hello=/src/test/fixtures/swarm-hello

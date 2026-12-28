@@ -196,15 +196,77 @@ gh attestation verify oci://ghcr.io/swarm-routing/ns3-dev:3.49-debug --owner swa
   a few steps for a small module. Hundreds of steps mean that ns-3 is being
   compiled again, because its compile commands changed. So do not run
   `./ns3 configure` with other flags; `ns3-build-contrib` uses the image's own.
-- **Do not install ccache in the job before the build.** ns-3's CMake uses
+- **Do not leave ccache on the `PATH` before the build.** ns-3's CMake uses
   ccache whenever it finds it, which changes the compile command of every file
   and rebuilds all of ns-3.
 - **What is cached:** ns-3 comes built in the image, so do not cache its tree.
   Your module is compiled from scratch in every job. For a small one that takes
-  seconds; this page has no tested recipe yet for caching a large one
-  ([#16](https://github.com/swarm-routing/sim-containers/issues/16)).
+  seconds; for a large one see [Caching your module's build](#caching-your-modules-build).
 - **`--modules` with a stock module outside the image's list** compiles that
   module in every job. If you need it, [ask for it in the image](../../README.md#need-another-distribution-version-or-compiler).
+
+## Caching your module's build
+
+Worth it only when compiling your module takes longer than installing ccache.
+A module of 15 source files (sim-tools' `routing-bench`, 3 build jobs) took 26 s
+without ccache and 6 s with a full cache.
+
+ccache must be used for your module and stay hidden from ns-3. Put this at the
+top of your module's `CMakeLists.txt`; without the variable it does nothing:
+
+```cmake
+if(EXISTS "$ENV{MODULE_CCACHE}")
+  set(CMAKE_CXX_COMPILER_LAUNCHER "$ENV{MODULE_CCACHE}")
+endif()
+```
+
+The job then installs ccache in a directory CMake does not search, and keeps its
+cache between runs:
+
+```yaml
+name: ns-3
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  cached:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: ghcr.io/swarm-routing/ns3-dev:latest-debug
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install ccache where ns-3 does not find it
+        timeout-minutes: 5
+        run: |
+          for _ in 1 2 3; do apt-get update --error-on=any && break; sleep 10; done
+          apt-get install -y --no-install-recommends ccache
+          mkdir -p /usr/local/lib/ccache
+          mv /usr/bin/ccache /usr/local/lib/ccache/
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .ccache
+          key: ccache-latest-debug-${{ github.sha }}
+          restore-keys: ccache-latest-debug-
+      - name: Build the module through ccache
+        run: |
+          export MODULE_CCACHE=/usr/local/lib/ccache/ccache
+          export CCACHE_DIR="$PWD/.ccache" CCACHE_MAXSIZE=500M
+          "$MODULE_CCACHE" --zero-stats
+          ns3-build-contrib --test swarm-hello=test/fixtures/swarm-hello
+          "$MODULE_CCACHE" --show-stats
+```
+
+- `/usr/local/lib/ccache` is on purpose: CMake also searches `/opt` and
+  `/usr/local/bin`, and an ccache found there rebuilds all of ns-3.
+- ccache compares the compiler, the flags and every included file, so a new
+  image or a changed header is compiled again. Put the image's tag in `key` all
+  the same: objects of another profile only fill the cache.
+- `--show-stats` prints the hits. More files than your module has means that
+  ns-3 found ccache.
 
 ## Benchmarks
 

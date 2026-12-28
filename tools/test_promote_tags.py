@@ -25,10 +25,11 @@ RUN_TAG = "3.49-optimized-eec083e-r51062269048-1"
 class Registry:
     """`docker buildx imagetools` on a {reference: digest} registry."""
 
-    def __init__(self, tags=None, build_run="51062269048-1", error=None, miscopy=False):
+    def __init__(self, tags=None, build_run="51062269048-1", error=None, miscopy=False, lag=()):
         self.tags = {f"{IMAGE}:{t}": d for t, d in (tags or {}).items()}
         self.labels = {pt.LABEL_REVISION: SHA, pt.LABEL_BUILD_RUN: build_run}
         self.error, self.miscopy, self.created = error, miscopy, []
+        self.lag = list(lag)  # the first answers to a lookup after a create
 
     def __call__(self, cmd, *args):
         if cmd == "create":
@@ -37,6 +38,8 @@ class Registry:
             self.tags.update({t: OLD if self.miscopy else source for t in self.created})
             return 0, "", ""
         ref, fmt = args[0], args[2]
+        if self.created and self.lag:
+            return self.lag.pop(0)
         if self.error and re.search(self.error, ref):
             return 1, "", "ERROR: unexpected status: 503 Service Unavailable"
         if fmt == "{{json .Image}}":
@@ -47,6 +50,12 @@ class Registry:
 
     def named(self):
         return {t.split(":")[1]: d for t, d in self.tags.items()}
+
+
+def setUpModule():
+    pause = mock.patch.object(pt.time, "sleep")
+    pause.start()
+    unittest.addModuleCleanup(pause.stop)
 
 
 def promote(reg, digest=NEW, tags=TAGS):
@@ -107,6 +116,33 @@ class Promote(unittest.TestCase):
     def test_a_copy_with_another_digest_fails(self):
         with self.assertRaisesRegex(pt.PromoteError, f"is {OLD}, tested {NEW}"):
             promote(Registry(miscopy=True))
+
+
+class Lag(unittest.TestCase):
+    """GHCR's answers right after a push (run 52216986772, 3.49-debug)."""
+    GONE = (1, "", f"ERROR: httpReadSeeker: failed open: content at https://ghcr.io/v2/o/ns3-dev/manifests/{NEW} "
+                   "not found: not found")
+    STALE = (0, json.dumps({"digest": OLD}), "")
+
+    def test_a_late_answer_is_waited_for(self):
+        for late in ([self.GONE], [self.STALE], [self.GONE, self.STALE, self.GONE]):
+            with self.subTest(late=late):
+                reg = Registry({"3.49-optimized": OLD}, lag=late)
+                promote(reg)
+                self.assertEqual(reg.named(), {t: NEW for t in TAGS})
+                pt.copy(IMAGE, CANDIDATE, NEW, Registry(lag=late))
+
+    def test_the_wait_ends(self):
+        with self.assertRaisesRegex(pt.PromoteError, "cannot tell whether"):
+            promote(Registry(lag=[self.GONE] * 50))
+        with self.assertRaisesRegex(pt.PromoteError, f"is {OLD}, tested {NEW}"):
+            promote(Registry(lag=[self.STALE] * 50))
+
+    def test_a_lookup_before_the_push_is_not_repeated(self):
+        reg = Registry(error="eec083e$")
+        with mock.patch.object(pt.time, "sleep") as pause, self.assertRaises(pt.PromoteError):
+            promote(reg)
+        pause.assert_not_called()
 
 
 class Copy(unittest.TestCase):

@@ -27,7 +27,7 @@ pulls. A temporary tag would have to be removed again, and GHCR cannot: it
 deletes a whole version, the digest with every tag on it.
 
 `promote` copies the candidate to its tags (`imagetools create`, no rebuild)
-and reads each one back. TAG... are the matrix entry's tags; those ending in
+and reads each one back, for up to a minute, since GHCR can lag behind a push. TAG... are the matrix entry's tags; those ending in
 -<sha7> are immutable, the others roll. All tags are looked up before any is
 written, and only one the registry confirms absent is new: any other lookup
 error, or a run tag that names another digest, stops the promotion with
@@ -45,12 +45,14 @@ import os
 import re
 import subprocess
 import sys
+import time
 
 LABEL_REVISION = "org.opencontainers.image.revision"
 LABEL_BUILD_RUN = "io.github.swarm-routing.build-run"
 
 
 NO_PIN = 3  # `pinned`'s exit code for a digest with no immutable tag
+READ_BACK = (2, 4, 8, 16, 30)  # seconds before each new try to read a fresh push back
 
 
 class PromoteError(Exception):
@@ -107,13 +109,32 @@ def run_suffix(labels, ref):
     return f"-r{build_run}"
 
 
+def written(ref, digest, run=docker):
+    """The digest ref names after it was pushed.
+
+    GHCR can answer "not found", or with the tag's former digest, for a moment
+    after it took a push (run 52216986772): only the last answer counts."""
+    for pause in (*READ_BACK, None):
+        try:
+            got, error = digest_of(ref, run), None
+        except PromoteError as e:
+            got, error = None, e
+        if got == digest:
+            return got
+        if pause is not None:
+            time.sleep(pause)
+    if error:
+        raise error
+    return got
+
+
 def copy(image, candidate, digest, run=docker):
     """Copy candidate@digest to image@digest, untagged; returns the report's lines."""
     ref = f"{image}@{digest}"
     rc, _, err = run("create", "-t", ref, f"{candidate}@{digest}")
     if rc != 0:
         raise PromoteError(f"imagetools create failed: {err.strip()}")
-    got = digest_of(ref, run)
+    got = written(ref, digest, run)
     if got != digest:
         raise PromoteError(f"{ref} is {got} after the copy")
     return [f"copied `{ref}`, not tagged yet"]
@@ -155,7 +176,7 @@ def promote(image, candidate, digest, sha, tags, run=docker):
         raise PromoteError(f"imagetools create failed: {err.strip()}")
     # The copy must be byte-identical: the published digest is the tested one.
     for t in to_set:
-        got = digest_of(f"{image}:{t}", run)
+        got = written(f"{image}:{t}", digest, run)
         if got != digest:
             raise PromoteError(f"{image}:{t} is {got}, tested {digest}")
     return ([f"kept immutable pin `{t}` ({d})" for t, d in kept]

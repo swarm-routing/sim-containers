@@ -567,7 +567,12 @@ jobs:
         id: pull
         run: |
           ref="${CANDIDATE}@$(cat marker/digest)"
-          docker pull "$ref"
+          for try in 1 2 3; do  # a lost GHCR connection is no test result (#406)
+            docker pull "$ref" && break
+            [ "$try" -lt 3 ] || { echo "::error::pulling the candidate failed 3 times"; exit 1; }
+            echo "::warning::pulling the candidate failed (try $try of 3)"
+            sleep $((try * 15))
+          done
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           # The attempt that BUILT the candidate: a re-run of a failed test
           # job tests the same candidate under a later run attempt.
@@ -866,7 +871,12 @@ jobs:
         run: |
           digest=$(python3 tools/pass_markers.py pass "$NAME" "$PARTS")
           ref="${CANDIDATE}@${digest}"
-          docker pull "$ref"
+          for try in 1 2 3; do  # a lost GHCR connection is no test result (#406)
+            docker pull "$ref" && break
+            [ "$try" -lt 3 ] || { echo "::error::pulling the candidate failed 3 times"; exit 1; }
+            echo "::warning::pulling the candidate failed (try $try of 3)"
+            sleep $((try * 15))
+          done
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
       # test/downstream.sh runs swarm-routing/.github's tools/downstream/downstream.sh
       # (one code path with the release dry run's consumer check, swarm-routing/.github#482)

@@ -21,7 +21,8 @@ name: OS refresh
 # next scan; a successful one closes it. The run summary lists the fixable
 # findings per image and the distinct CVEs by severity.
 #
-# Every other finding (no fixed version yet, or LOW) starts no rebuild: each
+# Every other finding (no fixed version yet, LOW, or not in an OS package,
+# such as gcovr's Python packages) starts no rebuild: each
 # scan rewrites the one open "[security] unfixed CVEs in ns3-dev images" issue
 # with them (tools/unfixed_cves.py, #30).
 #

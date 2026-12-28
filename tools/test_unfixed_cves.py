@@ -56,9 +56,9 @@ class Unfixed(unittest.TestCase):
             vuln("CVE-1", "LOW", "zlib1g", "1.3"), vuln("CVE-2", "CRITICAL"), vuln("CVE-3", "HIGH", "tar", "1.35"))})
         self.assertEqual(n, 3)
         self.assertEqual(self.table(body), [
-            "| CRITICAL | curl | 8.5.0 | ubuntu 24.04 | 1: CVE-2 |",
-            "| HIGH | tar | 1.35 | ubuntu 24.04 | 1: CVE-3 |",
-            "| LOW | zlib1g | 1.3 | ubuntu 24.04 | 1: CVE-1 |"])
+            "| CRITICAL | curl | 8.5.0 | none | ubuntu 24.04 | 1: CVE-2 |",
+            "| HIGH | tar | 1.35 | none | ubuntu 24.04 | 1: CVE-3 |",
+            "| LOW | zlib1g | 1.3 | none | ubuntu 24.04 | 1: CVE-1 |"])
 
     def test_what_the_refresh_fixes_is_not_listed_but_a_fixable_low_is(self):
         n, body, _ = self.run_main({"latest-debug": report(
@@ -66,15 +66,24 @@ class Unfixed(unittest.TestCase):
         self.assertEqual(n, 1)
         self.assertNotIn("CVE-1", body)
         self.assertNotIn("CVE-2", body)
-        self.assertIn("CVE-3", body)
+        self.assertEqual(self.table(body), ["| LOW | curl | 8.5.0 | 9 | ubuntu 24.04 | 1: CVE-3 |"])
+
+    def test_a_fixable_finding_outside_the_os_packages_is_listed(self):
+        # os-refresh counts os-pkgs only: without a row nothing would name it
+        r = report()
+        r["Results"][1]["Vulnerabilities"] = [vuln("CVE-1", "HIGH", "lxml", "5.0", fixed="5.1, 6.0")]
+        n, body, _ = self.run_main({"latest-debug": r})
+        self.assertEqual(n, 1)
+        self.assertEqual(self.table(body), [
+            "| HIGH | lxml | 5.0 | 5.1 6.0 - no refresh covers it | ubuntu 24.04 | 1: CVE-1 |"])
 
     def test_packages_with_the_same_version_and_cves_share_a_row(self):
         _, body, _ = self.run_main({"latest-debug": report(
             vuln("CVE-1", "LOW", "libctf0", "2.42"), vuln("CVE-1", "LOW", "binutils", "2.42"),
             vuln("CVE-2", "LOW", "tar", "2.42"))})
         self.assertEqual(self.table(body), [
-            "| LOW | binutils, libctf0 | 2.42 | ubuntu 24.04 | 1: CVE-1 |",
-            "| LOW | tar | 2.42 | ubuntu 24.04 | 1: CVE-2 |"])
+            "| LOW | binutils, libctf0 | 2.42 | none | ubuntu 24.04 | 1: CVE-1 |",
+            "| LOW | tar | 2.42 | none | ubuntu 24.04 | 1: CVE-2 |"])
 
     def test_images_of_one_base_share_a_row_and_other_bases_have_their_own(self):
         same = report(vuln("CVE-1", "HIGH"))
@@ -106,7 +115,7 @@ class Unfixed(unittest.TestCase):
 
     def test_a_report_cannot_break_the_table_or_mention_anyone(self):
         _, body, _ = self.run_main({"latest-debug": report(vuln("CVE-1", "HIGH", "a|b\n@someone<!--", "`1`"))})
-        self.assertEqual(self.table(body), ["| HIGH | absomeone-- | 1 | ubuntu 24.04 | 1: CVE-1 |"])
+        self.assertEqual(self.table(body), ["| HIGH | absomeone-- | 1 | none | ubuntu 24.04 | 1: CVE-1 |"])
 
     def test_an_unreadable_report_writes_nothing(self):
         for bad in ("", "[]", '{"Metadata": {}}'):

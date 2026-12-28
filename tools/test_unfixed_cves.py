@@ -95,6 +95,7 @@ class Unfixed(unittest.TestCase):
     def test_an_image_without_a_report_is_named(self):
         _, body, _ = self.run_main({"latest-debug": report()}, tags=["latest-debug", "latest-alpine-debug"])
         self.assertIn("**Not scanned this time:** `latest-alpine-debug`.", body)
+        self.assertNotIn("No such CVE today", body)
 
     def test_no_finding(self):
         n, body, _ = self.run_main({"latest-debug": report()})

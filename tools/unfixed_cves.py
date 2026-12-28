@@ -86,14 +86,14 @@ def render(reports, missing, run_url, limit=None):
         "Rewritten by every daily scan of the `latest-*` images (`os-refresh.yml`, #30); do not edit it by hand.\n\n"
         "These CVEs start no rebuild: there is no fixed version yet, the severity is LOW or UNKNOWN, or the package is not "
         "one of the distribution's, which no refresh updates. A fixable one of MEDIUM or higher in a distribution package "
-        "is not listed: it is rebuilt for (#218). "
+        "is not listed: it is eligible for a refresh (#218); the scan's run says whether one started. "
         "`linux-libc-dev` holds the kernel's headers only: the images run no kernel of their own.\n\n"
         f"[Last scan]({run_url}): {len(reports)} images, {total} CVEs ("
         + ", ".join(f"{s} {len(cves[s])}" for s in SEVERITIES) + "; one CVE can have a different severity per base).\n\n")
     if missing:
         out += f"**Not scanned this time:** {', '.join(f'`{cell(t)}`' for t in missing)}.\n\n"
     if not lines:
-        return out + "No such CVE today.\n", total
+        return out + ("No such CVE in the images scanned.\n" if missing else "No such CVE today.\n"), total
     out += HEAD
     shown = 0
     for line in lines:

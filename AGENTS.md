@@ -32,6 +32,7 @@ tools/ns3_matrix.py               supported vs on-demand releases, base digests,
 tools/pr_tests.py                 which images and stages a PR tests (the `select` job)
 tools/pass_markers.py             promote's check: every test job passed, on one digest
 tools/cache_tags.py               which ns3-dev-cache tags the daily cleanup deletes (rule 14)
+tools/unfixed_cves.py             the rolling issue of the CVEs no OS refresh fixes (os-refresh.yml, #30)
 tools/protocol_images.py          ns3-protocol-dev's inputs (ns3-dev latest-* digest, newest module releases), tags, build-or-skip
 tools/release/dist.sh             the release asset: the pipeline's source tarball, checked (`make dist`)
 .cz.toml, CITATION.cff            Commitizen config and the version it bumps; releases run through release.yml (the org reusable-release.yml)

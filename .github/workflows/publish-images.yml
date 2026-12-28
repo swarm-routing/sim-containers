@@ -1205,11 +1205,14 @@ jobs:
   # passes when every job above passed or was skipped (a PR outside the
   # image paths, or the main-only jobs on a PR), fails on any failure or
   # cancellation. Experimental legs (Alpine) are continue-on-error, so their
-  # failure never reaches it.
+  # failure never reaches it. `latest` and `discard` are left out: both wait
+  # for the canary, which is no part of the answer here, so the gate would
+  # wait for it too (#398). `latest` runs on main only, where it needs the
+  # canary itself; a failure of either still makes the run red.
   gate:
     name: images gate
     if: always()
-    needs: [resolve, build, select, test, promote, latest, discard]
+    needs: [resolve, build, select, test, promote]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

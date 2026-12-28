@@ -42,3 +42,4 @@ ARA | swarm-routing/ARA@main | 3.42+ | gating | swarm-core=swarm-adapter-ns3 ara
 BeeAdHoc | swarm-routing/BeeAdHoc@main | 3.42+ | gating | swarm-core=swarm-adapter-ns3 beeadhoc=BeeAdHoc/ns3 | | |
 Termite | swarm-routing/Termite@main | 3.42+ | gating | swarm-core=swarm-adapter-ns3 termite=Termite/ns3 | | |
 HOPNET | swarm-routing/HOPNET@main | 3.42+ | gating | swarm-core=swarm-adapter-ns3 hopnet=HOPNET/ns3 | | |
+BeeSensor | swarm-routing/BeeSensor@main | 3.42+ | advisory | swarm-core=swarm-adapter-ns3 beesensor=BeeSensor/ns3 | | |

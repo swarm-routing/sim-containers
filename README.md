@@ -389,13 +389,13 @@ More stages are coming (#36): fixed-seed regression.
 
 **Downstream canary** (#44). Before `latest-*` moves, every org ns-3 module
 listed in [`test/downstream.txt`](test/downstream.txt) is built and tested on
-the new ubuntu `debug` candidate by `test/downstream.sh <image>`: today all
-seven lines are built and tested: `swarm-adapter-ns3` (`swarm-core`), `sim-tools`
+the new ubuntu `debug` candidate by `test/downstream.sh <image>`. Today's
+eight lines: `swarm-adapter-ns3` (`swarm-core`), `sim-tools`
 (`routing-bench` + its stock-arm delivery check, without `aodv` while #35
 lasts), AntHocNet (its seven modules, swarm-core included, staged by
 `make install-ns3`, its suites and `anthocnet-example`, then, through its
 `ci/canary.sh`, the behaviour gates a release can move: the arm-delivery
-smoke and its validation anchors, AntHocNet#1222), and ARA, BeeAdHoc, Termite and HOPNET (each
+smoke and its validation anchors, AntHocNet#1222), and ARA, BeeAdHoc, Termite, HOPNET and BeeSensor (each
 protocol's `ns3/` module on `swarm-core`, its own suite). A line whose module
 directory does not exist yet is skipped with the reason, so a repository can
 be listed before it has an `ns3/` module. Each consumer runs in a fresh container
@@ -413,8 +413,8 @@ this repository (or set `ORG_TOOLS_DIR`).
   (in its checkout, inside the image; exit 0 = pass). The ns-3 range
   (`3.42+`, `3.36-3.48`) decides which on-demand `versions` builds run it.
 - **Gating or advisory** (the `gate` column, #215): every consumer with an
-  ns-3 module is `gating`, today all seven; a new protocol is `advisory` until
-  its `v0.2.0` release. An advisory consumer runs the same way, but its failure
+  ns-3 module is `gating`, today seven; a new protocol is `advisory` until
+  its `v0.2.0` release, today BeeSensor. An advisory consumer runs the same way, but its failure
   only warns and opens (or comments on) its issue.
 - **The gate:** on `main`, `latest-*` moves only if every gating consumer passes;
   a failure leaves `latest` on the previous digest and opens (or comments on)

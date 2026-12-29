@@ -72,7 +72,7 @@
   "test_most_status": "?",
   "test_most_justification": "No coverage report found.",
   "test_continuous_integration_status": "Met",
-  "test_continuous_integration_justification": "GitHub Actions runs the tests on every pull request: https://github.com/swarm-routing/sim-containers/blob/main/.github/workflows/publish-images.yml.",
+  "test_continuous_integration_justification": "GitHub Actions runs the tests on every pull request: https://github.com/swarm-routing/sim-containers/blob/main/.github/workflows/docs-examples.yml.",
   "test_policy_status": "Met",
   "test_policy_justification": "New functionality needs tests: https://github.com/swarm-routing/sim-containers/blob/main/AGENTS.md.",
   "tests_are_added_status": "?",
@@ -130,7 +130,7 @@
   "dynamic_analysis_unsafe_status": "Met",
   "dynamic_analysis_unsafe_justification": "C/C++ tests run under AddressSanitizer in CI: https://github.com/swarm-routing/sim-containers/blob/main/.github/workflows/publish-images.yml.",
   "dynamic_analysis_enable_assertions_status": "Met",
-  "dynamic_analysis_enable_assertions_justification": "Tests run with assertions on (debug builds): https://github.com/swarm-routing/sim-containers/blob/main/.github/workflows/publish-images.yml.",
+  "dynamic_analysis_enable_assertions_justification": "Tests run with assertions on (debug builds): https://github.com/swarm-routing/sim-containers/blob/main/.github/workflows/docs-examples.yml.",
   "dynamic_analysis_fixed_status": "Met",
   "dynamic_analysis_fixed_justification": "A finding fails the pull request's CI, so it is fixed before merge: https://github.com/swarm-routing/sim-containers/blob/main/.github/workflows/publish-images.yml."
 }

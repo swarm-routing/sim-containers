@@ -17,6 +17,7 @@
 | `test/fixtures/protocol-hello/` | the protocol stage's ns-3 contrib module (on swarm-core and routing-bench) | `GPL-2.0-only` |
 | `test/fixtures/profile-probe/` | the profile stage's probe program (public ns-3 APIs only) | `GPL-2.0-only` |
 | `test/known-failures.txt`, `test/ns3-suites.txt`, `test/downstream.txt` | test data: expected upstream failures, the unit stage's module list, the downstream canary's consumers | `GPL-2.0-only` |
+| `docs/guides/` | the guides for users of the images | `GPL-2.0-only` |
 | `README.md`, `AGENTS.md`, `CLAUDE.md` | docs | `GPL-2.0-only` |
 | the published images | contain ns-3 (GPL-2.0-only) and are distributed as GPL-2.0 | `GPL-2.0-only` |
 | everything else | | `GPL-2.0-only` |

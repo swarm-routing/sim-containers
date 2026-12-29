@@ -31,7 +31,9 @@ and promotes it like any build (the rolling tags move; the `-<sha7>` pins stay).
 It starts by itself: the daily *OS refresh* workflow (`os-refresh.yml`, #218)
 scans the `latest-*` images with Trivy and dispatches the refresh when an OS
 package has a fixable vulnerability of MEDIUM or higher, at most once a day; a
-failed refresh opens an issue here.
+failed refresh opens an issue here. The CVEs a refresh cannot fix (no fixed
+version yet, or not in an OS package) and the LOW ones are listed in one issue, *[security] unfixed CVEs
+in ns3-dev images*, which every scan rewrites (#30).
 
 | Release | Base | Profiles |
 |---|---|---|
@@ -246,6 +248,9 @@ stays incremental:
 The org's `reusable-ns3-ci.yml` turns them on with its `strict-warnings` and
 `coverage` inputs.
 
+For your project's CI (GitHub Actions, GitLab, plain `docker run`), see
+[docs/guides/ci-cd.md](docs/guides/ci-cd.md).
+
 The name must match the module's `build_lib(LIBNAME …)`; `core` and stock
 module names are refused. CI repos use
 [`reusable-ns3-ci.yml`](https://github.com/swarm-routing/.github/blob/main/.github/workflows/reusable-ns3-ci.yml)
@@ -386,13 +391,13 @@ More stages are coming (#36): fixed-seed regression.
 
 **Downstream canary** (#44). Before `latest-*` moves, every org ns-3 module
 listed in [`test/downstream.txt`](test/downstream.txt) is built and tested on
-the new ubuntu `debug` candidate by `test/downstream.sh <image>`: today all
-seven lines are built and tested: `swarm-adapter-ns3` (`swarm-core`), `ns3-tools`
+the new ubuntu `debug` candidate by `test/downstream.sh <image>`. Today's
+eight lines: `swarm-adapter-ns3` (`swarm-core`), `sim-tools`
 (`routing-bench` + its stock-arm delivery check, without `aodv` while #35
 lasts), AntHocNet (its seven modules, swarm-core included, staged by
 `make install-ns3`, its suites and `anthocnet-example`, then, through its
 `ci/canary.sh`, the behaviour gates a release can move: the arm-delivery
-smoke and its validation anchors, AntHocNet#1222), and ARA, BeeAdHoc, Termite and HOPNET (each
+smoke and its validation anchors, AntHocNet#1222), and ARA, BeeAdHoc, Termite, HOPNET and BeeSensor (each
 protocol's `ns3/` module on `swarm-core`, its own suite). A line whose module
 directory does not exist yet is skipped with the reason, so a repository can
 be listed before it has an `ns3/` module. Each consumer runs in a fresh container
@@ -405,11 +410,15 @@ same script on that library's consumers against its candidate
 this repository (or set `ORG_TOOLS_DIR`).
 
 - **The contract for a consumer:** one line in `test/downstream.txt`
-  (`name | owner/repo@ref | ns-3 range | modules | suites | stage | run`), or
+  (`name | owner/repo@ref | ns-3 range | gate | modules | suites | stage | run`), or
   a `ci/canary.sh` in the consumer's repository, which then runs instead
   (in its checkout, inside the image; exit 0 = pass). The ns-3 range
   (`3.42+`, `3.36-3.48`) decides which on-demand `versions` builds run it.
-- **The gate:** on `main`, `latest-*` moves only if every consumer passes;
+- **Gating or advisory** (the `gate` column, #215): every consumer with an
+  ns-3 module is `gating`, today seven; a new protocol is `advisory` until
+  its `v0.2.0` release, today BeeSensor. An advisory consumer runs the same way, but its failure
+  only warns and opens (or comments on) its issue.
+- **The gate:** on `main`, `latest-*` moves only if every gating consumer passes;
   a failure leaves `latest` on the previous digest and opens (or comments on)
   an issue here per consumer and release, with the log. The versioned and
   `-<sha7>` tags are not held back: the image passed its own tests.
@@ -499,13 +508,13 @@ What is planned and in progress here: the issues labelled [`epic`](https://githu
 
 | Epic | Status | Sub-issues closed |
 |------|--------|-------------------|
+| [#12](https://github.com/swarm-routing/sim-containers/issues/12) developer documentation for the ns3-dev images (usage, per-image pages, debugging, CI/CD) kept current by AI review | In progress | 1 / 7 |
 | [#19](https://github.com/swarm-routing/sim-containers/issues/19) OS and compiler coverage — the platforms ns-3 supports and researchers use | In progress | 2 / 6 |
-| [#27](https://github.com/swarm-routing/sim-containers/issues/27) security refresh — keep the supported ns-3 release's images patched (scheduled base refresh + scan-triggered rebuilds; older releases on demand) | In progress | 1 / 5 |
+| [#27](https://github.com/swarm-routing/sim-containers/issues/27) security refresh — keep the supported ns-3 release's images patched (scheduled base refresh + scan-triggered rebuilds; older releases on demand) | In progress | 2 / 5 |
 | [#36](https://github.com/swarm-routing/sim-containers/issues/36) image test pipeline — every image built is tested by digest (security, structure, unit, profile, integration, regression, downstream) before any tag moves | In progress | 5 / 9 |
 | [#172](https://github.com/swarm-routing/sim-containers/issues/172) developer experience: a newcomer can build, test and contribute from the docs alone | In progress | 1 / 1 |
+| [#210](https://github.com/swarm-routing/sim-containers/issues/210) Post-rename stabilization, path-filtered layout (ns3/ + emane/), and canary trim | In progress | 1 / 3 |
 | [#11](https://github.com/swarm-routing/sim-containers/issues/11) multi-platform ns3-dev images (linux/amd64 + linux/arm64) with docker buildx | Planned | 0 / 1 |
-| [#12](https://github.com/swarm-routing/sim-containers/issues/12) developer documentation for the ns3-dev images (usage, per-image pages, debugging, CI/CD) kept current by AI review | Planned | 0 / 7 |
-| [#210](https://github.com/swarm-routing/sim-containers/issues/210) Post-rename stabilization, path-filtered layout (ns3/ + emane/), and canary trim | Planned | 0 / 3 |
 
 <details><summary>Closed: 1 epic</summary>
 

@@ -12,4 +12,4 @@ permissions:
 
 jobs:
   check:
-    uses: swarm-routing/.github/.github/workflows/reusable-org-sync-check.yml@802a33bdf43fe69ff819c7a55d1d4e9bb641ab68 # main@2026-12-29
+    uses: swarm-routing/.github/.github/workflows/reusable-org-sync-check.yml@d76a9210f429b915bc24abb2066a08f1dc97a4dc # main@2026-12-29

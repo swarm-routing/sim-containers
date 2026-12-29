@@ -106,34 +106,35 @@ jobs:
             fi
             exit 0
           fi
-          # An open PR that already carries these digests stays as it is: a new
-          # push would only restart its checks.
+          # An open PR that already carries these digests gets no new push, which
+          # would only restart its checks; its text is written again below, so a
+          # run after a failed update repairs it.
           if [ -n "$pr" ] && git fetch --quiet --depth 1 origin "$BRANCH" \
               && git diff --quiet FETCH_HEAD -- tools/ns3_matrix.py docker/Dockerfile; then
-            echo "#${pr} already carries these digests" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+            echo "#${pr} already carries these digests: nothing pushed" >> "$GITHUB_STEP_SUMMARY"
+          else
+            # The bot's identity; with the fallback token, its account's noreply (as
+            # publish-images.yml's lock bump). An App token whose identity lookup
+            # failed has no /user: stop.
+            if [ -z "$GIT_NAME" ] && [ "$SOURCE" = app ]; then
+              echo "::error::the App's bot identity lookup failed (bot-token step): re-run the job"
+              exit 1
+            elif [ -z "$GIT_NAME" ]; then
+              GIT_NAME=$(gh api user --jq .login)
+              GIT_EMAIL="$(gh api user --jq .id)+${GIT_NAME}@users.noreply.github.com"
+            fi
+            git -c user.name="$GIT_NAME" -c user.email="$GIT_EMAIL" \
+                commit --quiet -m "$TITLE" -m "From refresh-bases.yml: ${RUN_URL}" -- tools/ns3_matrix.py docker/Dockerfile
+            # the bot's own branch, rebuilt from main each time
+            git push --quiet --force origin "HEAD:refs/heads/${BRANCH}"
           fi
-          # The bot's identity; with the fallback token, its account's noreply (as
-          # publish-images.yml's lock bump). An App token whose identity lookup
-          # failed has no /user: stop.
-          if [ -z "$GIT_NAME" ] && [ "$SOURCE" = app ]; then
-            echo "::error::the App's bot identity lookup failed (bot-token step): re-run the job"
-            exit 1
-          elif [ -z "$GIT_NAME" ]; then
-            GIT_NAME=$(gh api user --jq .login)
-            GIT_EMAIL="$(gh api user --jq .id)+${GIT_NAME}@users.noreply.github.com"
-          fi
-          git -c user.name="$GIT_NAME" -c user.email="$GIT_EMAIL" \
-              commit --quiet -m "$TITLE" -m "From refresh-bases.yml: ${RUN_URL}" -- tools/ns3_matrix.py docker/Dockerfile
-          # the bot's own branch, rebuilt from main each time
-          git push --quiet --force origin "HEAD:refs/heads/${BRANCH}"
           {
             echo "The base images' tags name new digests (\`tools/refresh_bases.py\`). Part of #28."
             echo
             cat "$RUNNER_TEMP/table"
             echo
             echo "This PR builds and tests the images on the new bases; the merge rebuilds the supported release only."
-            [ "$AUTO_MERGE" = true ] || { echo; echo "**Do not merge yet:** auto-merge is off, and the merge moves the org's image lock. The maintainer or the orchestrator says when (#28)."; }
+            [ "$AUTO_MERGE" = true ] || { echo; echo "**Do not merge yet:** this job does not turn auto-merge on, since the merge moves the org's image lock. The maintainer or the orchestrator says when (#28)."; }
             echo
             echo "_Opened by refresh-bases.yml: ${RUN_URL}_"
           } > "$RUNNER_TEMP/body"
@@ -144,8 +145,10 @@ jobs:
                    -F body=@"$RUNNER_TEMP/body" --jq .number)
           fi
           echo "#${pr} carries the new digests" >> "$GITHUB_STEP_SUMMARY"
+          # Off: the maintainer or the orchestrator turns auto-merge on for this PR,
+          # and a later run leaves that as it is.
           if [ "$AUTO_MERGE" != true ]; then
-            echo "auto-merge is off (AUTO_MERGE): #${pr} waits for a person" >> "$GITHUB_STEP_SUMMARY"
+            echo "AUTO_MERGE is off: #${pr} waits for a person to turn auto-merge on" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           gh pr merge --auto --squash "$pr" || gh pr merge --auto "$pr" \

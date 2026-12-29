@@ -110,7 +110,7 @@ jobs:
           done < "$RUNNER_TEMP/tags.txt"
           ls reports/*.json > /dev/null 2>&1 || { echo "::error::no image could be scanned"; exit 1; }
       - name: Pull the ci-tools image (with retries)
-        uses: swarm-routing/.github/.github/actions/pull-ci-tools@802a33bdf43fe69ff819c7a55d1d4e9bb641ab68 # main@2026-12-29
+        uses: swarm-routing/.github/.github/actions/pull-ci-tools@d76a9210f429b915bc24abb2066a08f1dc97a4dc # main@2026-12-29
         timeout-minutes: 3   # a pull of about 15 MB and up to 90 s of retries
         with:
           image: ${{ env.CI_TOOLS }}
@@ -118,7 +118,7 @@ jobs:
         id: bot
         continue-on-error: true
         timeout-minutes: 2
-        uses: swarm-routing/.github/.github/actions/bot-token@802a33bdf43fe69ff819c7a55d1d4e9bb641ab68 # main@2026-12-29
+        uses: swarm-routing/.github/.github/actions/bot-token@d76a9210f429b915bc24abb2066a08f1dc97a4dc # main@2026-12-29
         with:
           app-id: ${{ secrets.BOT_APP_ID }}
           private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}

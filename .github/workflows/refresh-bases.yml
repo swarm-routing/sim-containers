@@ -5,7 +5,8 @@ name: Refresh base digests
 # The base images are pinned by digest (golden rule 13), and a distribution
 # republishes its tag with security fixes. Once a week tools/refresh_bases.py
 # reads the digest each tag names now; when one moved, the org bot opens (or
-# updates) one PR that moves the pins (#28; maintainer decisions 2026-11-01 and
+# updates) one PR that moves the pins, and closes it when the tags name main's
+# pins again (#28; maintainer decisions 2026-11-01 and
 # 2026-11-09 on #27). The PR's images build and pass every test stage before it
 # merges, and the merge's push to main rebuilds the supported release only
 # (golden rule 16). AUTO_MERGE is off for the first PR: its merge promotes new
@@ -70,20 +71,22 @@ jobs:
           echo "moved=true" >> "$GITHUB_OUTPUT"
       - name: Bot token (pushes the branch, opens the PR)
         id: bot
-        if: steps.bases.outputs.moved == 'true' && inputs.dry-run != true
+        if: inputs.dry-run != true
         timeout-minutes: 2
         uses: swarm-routing/.github/.github/actions/bot-token@848ab02482a74f57f45ef86e7dfd615fe18d0012 # main@2026-12-29
         with:
           app-id: ${{ secrets.BOT_APP_ID }}
           private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
           fallback-token: ${{ secrets.ORG_BOT_TOKEN }}
-      - name: Open or update the PR
-        if: steps.bases.outputs.moved == 'true' && inputs.dry-run != true
+      - name: Open, update or close the PR
+        if: inputs.dry-run != true
         timeout-minutes: 3
         env:
           GH_TOKEN: ${{ steps.bot.outputs.token }}
           GIT_NAME: ${{ steps.bot.outputs.git-name }}
           GIT_EMAIL: ${{ steps.bot.outputs.git-email }}
+          SOURCE: ${{ steps.bot.outputs.source }}
+          MOVED: ${{ steps.bases.outputs.moved }}
           AUTO_MERGE: 'false'
           BRANCH: bot/refresh-bases
           TITLE: 'chore: refresh base image digests'
@@ -91,16 +94,34 @@ jobs:
         run: |
           set -euo pipefail
           [ -n "$GH_TOKEN" ] || { echo "::error::no bot token: the PR cannot be opened"; exit 1; }
-          [ -n "$GIT_NAME" ] || { echo "::error::no bot identity to commit with (the fallback token was used): re-run the job"; exit 1; }
           export GIT_TERMINAL_PROMPT=0
           gh auth setup-git  # git's credential helper: gh, with GH_TOKEN
           pr=$(gh api "repos/${GITHUB_REPOSITORY}/pulls?state=open&head=${GITHUB_REPOSITORY_OWNER}:${BRANCH}" --jq '.[0].number // empty')
+          if [ "$MOVED" != true ]; then
+            if [ -n "$pr" ]; then  # the tags name main's digests again: its pins are outdated
+              gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${pr}/comments" \
+                -f body="The base images' tags name the digests main pins ([run](${RUN_URL})): closing this refresh." > /dev/null
+              gh api -X PATCH "repos/${GITHUB_REPOSITORY}/pulls/${pr}" -f state=closed > /dev/null
+              echo "closed #${pr}: main's digests are current" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            exit 0
+          fi
           # An open PR that already carries these digests stays as it is: a new
           # push would only restart its checks.
           if [ -n "$pr" ] && git fetch --quiet --depth 1 origin "$BRANCH" \
               && git diff --quiet FETCH_HEAD -- tools/ns3_matrix.py docker/Dockerfile; then
             echo "#${pr} already carries these digests" >> "$GITHUB_STEP_SUMMARY"
             exit 0
+          fi
+          # The bot's identity; with the fallback token, its account's noreply (as
+          # publish-images.yml's lock bump). An App token whose identity lookup
+          # failed has no /user: stop.
+          if [ -z "$GIT_NAME" ] && [ "$SOURCE" = app ]; then
+            echo "::error::the App's bot identity lookup failed (bot-token step): re-run the job"
+            exit 1
+          elif [ -z "$GIT_NAME" ]; then
+            GIT_NAME=$(gh api user --jq .login)
+            GIT_EMAIL="$(gh api user --jq .id)+${GIT_NAME}@users.noreply.github.com"
           fi
           git -c user.name="$GIT_NAME" -c user.email="$GIT_EMAIL" \
               commit --quiet -m "$TITLE" -m "From refresh-bases.yml: ${RUN_URL}" -- tools/ns3_matrix.py docker/Dockerfile

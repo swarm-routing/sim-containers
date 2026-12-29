@@ -31,10 +31,12 @@ and promotes it like any build (the rolling tags move; the `-<sha7>` pins stay).
 It starts by itself: the daily *OS refresh* workflow (`os-refresh.yml`, #218)
 scans the `latest-*` images with Trivy and dispatches the refresh when an OS
 package has a fixable vulnerability of MEDIUM or higher, at most once a day; a
-failed refresh opens an issue here. The base images themselves stay pinned by
-digest: the weekly *Refresh base digests* workflow (`refresh-bases.yml`, #28)
-opens a PR when a base's tag names a new digest, and merging it rebuilds the
-supported release.
+failed refresh opens an issue here. The CVEs a refresh cannot fix (no fixed
+version yet, or not in an OS package) and the LOW ones are listed in one issue, *[security] unfixed CVEs
+in ns3-dev images*, which every scan rewrites (#30). The base images
+themselves stay pinned by digest: the weekly *Refresh base digests* workflow
+(`refresh-bases.yml`, #28) opens a PR when a base's tag names a new digest, and
+merging it rebuilds the supported release.
 
 | Release | Base | Profiles |
 |---|---|---|
@@ -163,7 +165,9 @@ swarm-adapter-ns3's `swarm-core.lock` at that release), and the image labels
 carry the same (`io.github.swarm-routing.dependencies`,
 `.swarm-adapter-ns3.version`, `.swarm-core.version` and `.swarm-core.commit`:
 the locked swarm-core release, `.routing-bench.version`, `.ns3-dev.image`: the
-ns3-dev digest it was built on). The org's `reusable-ns3-ci.yml` uses it with `protocol-image: true`: a
+ns3-dev digest it was built on). Its `org.opencontainers.image.version` is its
+own tag (`3.49-debug-adapter…`), not the ns-3 release, which is `NS3_VERSION`
+in the image. The org's `reusable-ns3-ci.yml` uses it with `protocol-image: true`: a
 `dependencies` entry at the commit the image holds is used prebuilt, any other
 is built from source over it, as before. Measured on ns-3.49 with ARA
 (swarm-core v2.0.0, routing-bench v1.1.3, `--strict-warnings`, 4 cores): 67
@@ -177,7 +181,7 @@ against 44 s on `sanitized`.
 resolves (ns3-dev `latest-*` by digest, each module's highest `vX.Y.Z` tag
 and its commit), after every successful *Publish images* run on main and
 daily, and only when an input changed; it is tested by digest
-(`test/run.sh`, every stage but `labels` and `unit`, `protocol` included) before it is
+(`test/run.sh`, every stage but `unit`, `labels` and `protocol` included) before it is
 tagged. It inherits ns3-dev's `unit` verdict: its stock ns-3 libraries are
 the base ns3-dev image's files, unrebuilt, which its `protocol` stage proves
 (golden rule 17's one exception; maintainer decision 2026-11-24, #256). The
@@ -247,6 +251,9 @@ stays incremental:
 The org's `reusable-ns3-ci.yml` turns them on with its `strict-warnings` and
 `coverage` inputs.
 
+For your project's CI (GitHub Actions, GitLab, plain `docker run`), see
+[docs/guides/ci-cd.md](docs/guides/ci-cd.md).
+
 The name must match the module's `build_lib(LIBNAME …)`; `core` and stock
 module names are refused. CI repos use
 [`reusable-ns3-ci.yml`](https://github.com/swarm-routing/.github/blob/main/.github/workflows/reusable-ns3-ci.yml)
@@ -271,7 +278,7 @@ matrix entry and commit):
 
 | Stage | Checks |
 |---|---|
-| `labels` | the OCI labels: source, url, documentation, vendor, licence, ns-3 version, profile, base, title and description (both naming the ns-3 version, profile and base, e.g. `ns3-dev 3.49 debug (ubuntu)`, and `patched` on the [patched variant](#the-patched-variant)), the patch set and sim-tools commit (`none` on a stock image), revision, build run; for a candidate addressed by digest, the index annotations too (title, description, source, url, documentation, vendor, version, licence: equal to the labels), which the registry's package page shows and promote copies unchanged |
+| `labels` | all 14 `org.opencontainers.image.*` keys the OCI image spec pre-defines are set (#269, #270), with the right values: source, url, documentation, vendor, authors, licence, created (the commit's time), ref.name (the image's own versioned tag), base name and digest, ns-3 version, profile, base, title and description (both naming the ns-3 version, profile and base, e.g. `ns3-dev 3.49 debug (ubuntu)`, and `patched` on the [patched variant](#the-patched-variant)), the patch set and sim-tools commit (`none` on a stock image), revision, build run; for a candidate addressed by digest, the index annotations too (the same 14 keys, equal to the labels), which the registry's package page shows and promote copies unchanged |
 | `structure` | `/opt/ns-3` configured and built, `ns3-build-contrib` on `PATH`, the environment, the recorded configure line and module list (equal to the Dockerfile's, every module built), the CMake cache matching the profile (build type, asserts, logs, sanitizers, no native optimizations, examples and tests on), the C++ standard the tree requires, `gcovr` at its pinned version on `debug` and `sanitized`, `unzip`, `curl` and `gpg` on `debug` |
 | `profile` | the profile does what its name says: asserts abort and `NS_LOG` prints (`default`, `debug`, `sanitized`) or both are compiled out (`optimized`); on `sanitized`, a planted use-after-free, leak and signed overflow are each reported by ASan, LSan and UBSan; no AVX/AVX-512 instruction in the stock core library (nothing built for the build machine's CPU) |
 | `smoke` | builds `test/fixtures/swarm-hello`, runs its test.py suite, fails above 40 Ninja steps (the warm cache was missed); `--strict-warnings`, `--quality-modules` and `--coverage` do what they promise, and the image's `gcovr` reports the module's coverage |
@@ -347,9 +354,10 @@ only on `main`, so every published image is still tested with it.
 is still built (mostly cache hits), then the `select` job
 ([`tools/pr_tests.py`](tools/pr_tests.py)) compares each candidate with the
 image its versioned tag (e.g. `3.49-debug`) points to, the one `main` last
-tested and promoted. The digests always differ (each build stamps its commit
-and run into two labels), so it compares the content: the layers and the
-config without those two labels. Then:
+tested and promoted. The digests always differ (each build stamps its commit,
+the commit's time and its run into three labels), so it compares the content:
+the layers and the config without those three labels (an image whose `created`
+is not its commit's time gets every test job). Then:
 
 | The PR's image | Test inputs* changed since `main` tested it | Tests |
 |---|---|---|
@@ -387,13 +395,13 @@ More stages are coming (#36): fixed-seed regression.
 
 **Downstream canary** (#44). Before `latest-*` moves, every org ns-3 module
 listed in [`test/downstream.txt`](test/downstream.txt) is built and tested on
-the new ubuntu `debug` candidate by `test/downstream.sh <image>`: today all
-seven lines are built and tested: `swarm-adapter-ns3` (`swarm-core`), `ns3-tools`
+the new ubuntu `debug` candidate by `test/downstream.sh <image>`. Today's
+eight lines: `swarm-adapter-ns3` (`swarm-core`), `sim-tools`
 (`routing-bench` + its stock-arm delivery check, without `aodv` while #35
 lasts), AntHocNet (its seven modules, swarm-core included, staged by
 `make install-ns3`, its suites and `anthocnet-example`, then, through its
 `ci/canary.sh`, the behaviour gates a release can move: the arm-delivery
-smoke and its validation anchors, AntHocNet#1222), and ARA, BeeAdHoc, Termite and HOPNET (each
+smoke and its validation anchors, AntHocNet#1222), and ARA, BeeAdHoc, Termite, HOPNET and BeeSensor (each
 protocol's `ns3/` module on `swarm-core`, its own suite). A line whose module
 directory does not exist yet is skipped with the reason, so a repository can
 be listed before it has an `ns3/` module. Each consumer runs in a fresh container
@@ -406,11 +414,15 @@ same script on that library's consumers against its candidate
 this repository (or set `ORG_TOOLS_DIR`).
 
 - **The contract for a consumer:** one line in `test/downstream.txt`
-  (`name | owner/repo@ref | ns-3 range | modules | suites | stage | run`), or
+  (`name | owner/repo@ref | ns-3 range | gate | modules | suites | stage | run`), or
   a `ci/canary.sh` in the consumer's repository, which then runs instead
   (in its checkout, inside the image; exit 0 = pass). The ns-3 range
   (`3.42+`, `3.36-3.48`) decides which on-demand `versions` builds run it.
-- **The gate:** on `main`, `latest-*` moves only if every consumer passes;
+- **Gating or advisory** (the `gate` column, #215): every consumer with an
+  ns-3 module is `gating`, today seven; a new protocol is `advisory` until
+  its `v0.2.0` release, today BeeSensor. An advisory consumer runs the same way, but its failure
+  only warns and opens (or comments on) its issue.
+- **The gate:** on `main`, `latest-*` moves only if every gating consumer passes;
   a failure leaves `latest` on the previous digest and opens (or comments on)
   an issue here per consumer and release, with the log. The versioned and
   `-<sha7>` tags are not held back: the image passed its own tests.
@@ -500,13 +512,13 @@ What is planned and in progress here: the issues labelled [`epic`](https://githu
 
 | Epic | Status | Sub-issues closed |
 |------|--------|-------------------|
+| [#12](https://github.com/swarm-routing/sim-containers/issues/12) developer documentation for the ns3-dev images (usage, per-image pages, debugging, CI/CD) kept current by AI review | In progress | 1 / 7 |
 | [#19](https://github.com/swarm-routing/sim-containers/issues/19) OS and compiler coverage — the platforms ns-3 supports and researchers use | In progress | 2 / 6 |
-| [#27](https://github.com/swarm-routing/sim-containers/issues/27) security refresh — keep the supported ns-3 release's images patched (scheduled base refresh + scan-triggered rebuilds; older releases on demand) | In progress | 1 / 5 |
+| [#27](https://github.com/swarm-routing/sim-containers/issues/27) security refresh — keep the supported ns-3 release's images patched (scheduled base refresh + scan-triggered rebuilds; older releases on demand) | In progress | 2 / 5 |
 | [#36](https://github.com/swarm-routing/sim-containers/issues/36) image test pipeline — every image built is tested by digest (security, structure, unit, profile, integration, regression, downstream) before any tag moves | In progress | 5 / 9 |
 | [#172](https://github.com/swarm-routing/sim-containers/issues/172) developer experience: a newcomer can build, test and contribute from the docs alone | In progress | 1 / 1 |
+| [#210](https://github.com/swarm-routing/sim-containers/issues/210) Post-rename stabilization, path-filtered layout (ns3/ + emane/), and canary trim | In progress | 1 / 3 |
 | [#11](https://github.com/swarm-routing/sim-containers/issues/11) multi-platform ns3-dev images (linux/amd64 + linux/arm64) with docker buildx | Planned | 0 / 1 |
-| [#12](https://github.com/swarm-routing/sim-containers/issues/12) developer documentation for the ns3-dev images (usage, per-image pages, debugging, CI/CD) kept current by AI review | Planned | 0 / 7 |
-| [#210](https://github.com/swarm-routing/sim-containers/issues/210) Post-rename stabilization, path-filtered layout (ns3/ + emane/), and canary trim | Planned | 0 / 3 |
 
 <details><summary>Closed: 1 epic</summary>
 

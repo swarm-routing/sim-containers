@@ -33,6 +33,10 @@
 # (a SKIP line per suite, and in the group line the step summary shows).
 # Unset, every suite of the group runs, as on main, schedule and dispatch
 # runs, where the image is promoted (sim-containers#86, #87).
+#
+# The suites on test/ns3-suites.txt's `run-first` line start before the
+# others, on every run: a long suite that starts late leaves the other cores
+# idle at the end (#86). The order never changes which suites run.
 # Suites listed for this exact ns-3 version in test/known-failures.txt
 # (`unit:<suite>`) must fail; any other failure fails the stage.
 set -uo pipefail
@@ -103,14 +107,17 @@ start=$(date +%s)
 ./ns3 build test-runner >/tmp/build.log 2>&1 || { tail -40 /tmp/build.log; echo "unit: build failed" >&2; exit 1; }
 echo "unit: test libraries built in $(( $(date +%s) - start )) s ($(grep -cE '^\[[0-9]+/[0-9]+\]' /tmp/build.log) Ninja steps)"
 
-if [ -n "$deferred" ]; then
-    # test.py has no exclude option: it runs what the test runner's
-    # --print-test-name-list prints. In this throwaway container the runner
-    # is wrapped so that list leaves the deferred suites out.
+run_first=$(awk '{sub(/#.*/, "")} $1 == "run-first" {$1=""; print}' /src/test/ns3-suites.txt | xargs)
+if [ -n "$deferred$run_first" ]; then
+    # test.py has no exclude or order option: it runs what the test runner's
+    # --print-test-name-list prints, in that order. In this throwaway
+    # container the runner is wrapped so that list leaves the deferred suites
+    # out and starts with the run-first ones.
     mapfile -t runners < <(find build/utils -maxdepth 1 -type f -name '*test-runner*' ! -name '*.real')
     [ ${#runners[@]} -eq 1 ] || { echo "unit: expected one test runner in build/utils, found ${#runners[@]}" >&2; exit 1; }
     runner=${runners[0]}
     tr ' ' '\n' <<<"$deferred" >/tmp/unit-deferred.txt
+    tr ' ' '\n' <<<"$run_first" >/tmp/unit-first.txt
     for s in $deferred; do
         if "$runner" --print-test-name-list | grep -xF "$s" >/dev/null; then  # not -q: an early exit SIGPIPEs the runner
             echo "  SKIP  unit:$s: deferred to main on pull requests (main-only in test/ns3-suites.txt, #86)"
@@ -121,15 +128,25 @@ if [ -n "$deferred" ]; then
     mv "$runner" "$runner.real"
     cat >"$runner" <<'EOF'
 #!/usr/bin/env bash
-# Written by test/unit.sh on a pull request: leaves the main-only suites out of the suite list.
+# Written by test/unit.sh: the suite list without the deferred suites, the run-first ones at its top.
 if [[ " $* " == *" --print-test-name-list "* ]]; then
-    "$0.real" "$@" | { grep -vxF -f /tmp/unit-deferred.txt || true; }
+    "$0.real" "$@" | awk '
+        FILENAME == ARGV[1] { deferred[$0]; next }
+        FILENAME == ARGV[2] { first[++n] = $0; next }
+        { list[++m] = $0; listed[$0] }
+        END {
+            for (i = 1; i <= n; i++)
+                if (first[i] in listed && !(first[i] in deferred) && !(first[i] in done)) { done[first[i]]; print first[i] }
+            for (i = 1; i <= m; i++)
+                if (!(list[i] in deferred) && !(list[i] in done)) print list[i]
+        }' /tmp/unit-deferred.txt /tmp/unit-first.txt -
     exit "${PIPESTATUS[0]}"
 fi
 exec "$0.real" "$@"
 EOF
     chmod +x "$runner"
-    echo "unit: deferred to main (UNIT_PR=1): $deferred; every push to main runs them before it promotes the image"
+    [ -z "$deferred" ] || echo "unit: deferred to main (UNIT_PR=1): $deferred; every push to main runs them before it promotes the image"
+    [ -z "$run_first" ] || echo "unit: started first, where the group has them: $run_first"
 fi
 
 start=$(date +%s)

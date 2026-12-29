@@ -45,7 +45,11 @@ function(_swarm_quality_apply)
       # exported headers, searched before the system tree, keep it judged.
       set(_own ${PROJECT_BINARY_DIR}/swarm-quality/${m}/include)
       file(REMOVE_RECURSE ${_own})
-      file(GLOB_RECURSE _hdrs
+      # FOLLOW_SYMLINKS: a header exported through a symlinked subdirectory is
+      # the module's own too (#60). A header the scan reaches but the module
+      # does not export (another module's, behind such a link) gets no wrapper:
+      # the check below compares the path the module exports, not the file.
+      file(GLOB_RECURSE _hdrs FOLLOW_SYMLINKS
         ${PROJECT_SOURCE_DIR}/contrib/${m}/*.h ${PROJECT_SOURCE_DIR}/contrib/${m}/*.hh
         ${PROJECT_SOURCE_DIR}/contrib/${m}/*.hpp ${PROJECT_SOURCE_DIR}/contrib/${m}/*.hxx)
       foreach(h IN LISTS _hdrs)
@@ -58,9 +62,10 @@ function(_swarm_quality_apply)
           if(EXISTS ${g}/ns3/${_name})
             set(_pos -1)
             if(IS_SYMLINK ${g}/ns3/${_name})
-              file(REAL_PATH ${g}/ns3/${_name} _target)
-              file(REAL_PATH ${h} _real)
-              if(_target STREQUAL _real)
+              # The link's text is <module source dir>/<header as listed>.
+              file(READ_SYMLINK ${g}/ns3/${_name} _target)
+              get_filename_component(_target ${_target} ABSOLUTE BASE_DIR ${g}/ns3)
+              if(_target STREQUAL h)
                 set(_pos 0)
               endif()
             else()

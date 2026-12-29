@@ -163,6 +163,42 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # org.opencontainers.image.created: the commit's time, never the wall clock.
+      - name: Commit time
+        id: commit
+        run: echo "created=$(TZ=UTC0 git show -s --date=format-local:%Y-%m-%dT%H:%M:%SZ --format=%cd HEAD)" >> "$GITHUB_OUTPUT"
+      # docker/protocol/Dockerfile's org.opencontainers.image labels, as index
+      # and manifest annotations (the same values: `labels` compares both).
+      - name: Image annotations
+        id: annotations
+        if: env.WRITE_REGISTRY == 'true'
+        env:
+          ENTRY: ${{ toJSON(matrix) }}
+          CREATED: ${{ steps.commit.outputs.created }}
+        run: |
+          v() { jq -r --arg k "$1" '.[$k]' <<<"$ENTRY"; }
+          repo="https://github.com/swarm-routing/sim-containers"
+          section="${repo}#the-protocol-ci-image-ns3-protocol-dev"
+          {
+            echo "list<<EOF_ANNOTATIONS"
+            for level in index manifest; do
+              echo "${level}:org.opencontainers.image.title=ns3-protocol-dev"
+              echo "${level}:org.opencontainers.image.description=ns3-dev with swarm-core (swarm-adapter-ns3 $(v swarm_core_version), on swarm-core $(v core_version)) and routing-bench $(v routing_bench_version) prebuilt: protocol CI compiles only its own module"
+              echo "${level}:org.opencontainers.image.source=${repo}"
+              echo "${level}:org.opencontainers.image.url=${section}"
+              echo "${level}:org.opencontainers.image.documentation=${section}"
+              echo "${level}:org.opencontainers.image.vendor=swarm-routing"
+              echo "${level}:org.opencontainers.image.authors=swarm-routing (https://github.com/swarm-routing)"
+              echo "${level}:org.opencontainers.image.licenses=GPL-2.0-only"
+              echo "${level}:org.opencontainers.image.created=${CREATED}"
+              echo "${level}:org.opencontainers.image.revision=${GITHUB_SHA}"
+              echo "${level}:org.opencontainers.image.version=$(v versioned)"
+              echo "${level}:org.opencontainers.image.ref.name=$(v versioned)"
+              echo "${level}:org.opencontainers.image.base.name=$(v base_ref)"
+              echo "${level}:org.opencontainers.image.base.digest=$(v base_digest)"
+            done
+            echo "EOF_ANNOTATIONS"
+          } >> "$GITHUB_OUTPUT"
       # The one and only build of this image.
       - name: Build once (push the candidate)
         id: build
@@ -185,6 +221,11 @@ jobs:
             RECIPE=${{ matrix.recipe }}
             REVISION=${{ github.sha }}
             BUILD_RUN=${{ github.run_id }}-${{ github.run_attempt }}
+            CREATED=${{ steps.commit.outputs.created }}
+            REF_NAME=${{ matrix.versioned }}
+            BASE_NAME=${{ matrix.base_ref }}
+            BASE_DIGEST=${{ matrix.base_digest }}
+          annotations: ${{ steps.annotations.outputs.list }}
           tags: ${{ env.WRITE_REGISTRY == 'true' && format('{0}:{1}', env.CANDIDATE, env.CANDIDATE_TAG) || env.LOCAL }}
           push: ${{ env.WRITE_REGISTRY == 'true' }}
           load: ${{ env.WRITE_REGISTRY != 'true' }}
@@ -223,7 +264,7 @@ jobs:
               "io.github.swarm-routing.swarm-core.commit": e["core_commit"],
               "io.github.swarm-routing.routing-bench.version": e["routing_bench_version"],
               "io.github.swarm-routing.ns3.profile": e["profile"],
-              "org.opencontainers.image.version": e["ns3"],
+              "org.opencontainers.image.version": e["versioned"],
           }
           bad = [f"{k}={labels.get(k)!r}, expected {v!r}" for k, v in want.items() if labels.get(k) != v]
           for name in ("swarm-core", "routing-bench"):
@@ -248,13 +289,17 @@ jobs:
           EXPECT_OS: ubuntu
           # Built on the stock ns3-dev image: the patches stage proves it carries no patch (docs/adr/0002).
           EXPECT_VARIANT: stock
-        # `labels` is ns3-dev's own label contract (this image overrides its
-        # title, description and revision); the record step above checks this
-        # image's. `unit` runs ns-3's own suites on the stock libraries, which
+          EXPECT_IMAGE: ns3-protocol-dev
+          EXPECT_REVISION: ${{ github.sha }}
+          EXPECT_BUILD_RUN: ${{ github.run_id }}-${{ github.run_attempt }}
+          EXPECT_REF_NAME: ${{ matrix.versioned }}
+          EXPECT_BASE_NAME: ${{ matrix.base_ref }}
+          EXPECT_BASE_DIGEST: ${{ matrix.base_digest }}
+        # Every stage but `unit`, which runs ns-3's own suites on the stock libraries, which
         # this image does not rebuild (the protocol stage checks that no
         # stock library is newer than the record): Publish images ran them,
         # on these files, before it promoted the base.
-        run: test/run.sh --stages security,structure,profile,smoke,integration,patches,protocol "$REF"
+        run: test/run.sh --stages labels,security,structure,profile,smoke,integration,patches,protocol "$REF"
       - name: Install cosign
         if: env.WRITE_REGISTRY == 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4

@@ -35,16 +35,29 @@ def read(path):
         return f.read()
 
 
-def head():
+# A commit of its own, reached through GIT_DIR: the release tarball these tests
+# also run in (tools/release/dist.sh) is no git checkout.
+COMMITTED, CREATED = "2026-12-01T01:30:00+02:00", "2026-11-30T23:30:00Z"
+GIT = {}
+
+
+def setUpModule():
+    d = tempfile.TemporaryDirectory()
+    unittest.addModuleCleanup(d.cleanup)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env.update({"GIT_DIR": os.path.join(d.name, "git"), "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
+                "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_AUTHOR_DATE": COMMITTED,
+                "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com", "GIT_COMMITTER_DATE": COMMITTED})
+
     def git(*a):
-        return subprocess.run(["git", "-C", ROOT, *a], check=True, capture_output=True, text=True,
-                              env={**os.environ, "TZ": "UTC0"}).stdout.strip()
-    return git("rev-parse", "HEAD"), git("show", "-s", "--date=format-local:%Y-%m-%dT%H:%M:%SZ", "--format=%cd", "HEAD")
+        return subprocess.run(["git", *a], check=True, capture_output=True, text=True, env=env, cwd=d.name).stdout.strip()
+    git("init", "-q", "--bare")
+    GIT.update(dir=env["GIT_DIR"], rev=git("commit-tree", "-m", "t", git("hash-object", "-w", "-t", "tree", os.devnull)))
 
 
 def protocol():
     """(labels, EXPECT_* environment) of a right ns3-protocol-dev image."""
-    rev, created = head()
+    rev, created = GIT["rev"], CREATED
     tag = "3.49-debug-adapter2.2.0-swarmcore2.1.0-routingbench1.1.3"
     labels = {OCI + k: v for k, v in {
         "created": created, "authors": "swarm-routing (https://github.com/swarm-routing)", "url": SECTION,
@@ -63,10 +76,10 @@ class Labels(unittest.TestCase):
             with open(stub, "w", encoding="utf-8") as f:
                 f.write(STUB)
             os.chmod(stub, 0o755)
-            base = {k: v for k, v in os.environ.items() if not k.startswith(("EXPECT_", "GITHUB_"))}
+            base = {k: v for k, v in os.environ.items() if not k.startswith(("EXPECT_", "GITHUB_", "GIT_"))}
             p = subprocess.run(
                 [os.path.join(ROOT, "test", "run.sh"), "--stages", "labels", IMAGE], capture_output=True, text=True,
-                env={**base, **env, "PATH": d + os.pathsep + os.environ["PATH"], "LABELS": json.dumps(labels),
+                env={**base, **env, "GIT_DIR": GIT["dir"], "PATH": d + os.pathsep + os.environ["PATH"], "LABELS": json.dumps(labels),
                      "ANNOTATIONS": json.dumps({k: v for k, v in labels.items() if k.startswith(OCI)}
                                                if annotations is None else annotations)})
         return p.returncode, p.stdout + p.stderr

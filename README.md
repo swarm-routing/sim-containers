@@ -353,7 +353,8 @@ is still built (mostly cache hits), then the `select` job
 image its versioned tag (e.g. `3.49-debug`) points to, the one `main` last
 tested and promoted. The digests always differ (each build stamps its commit,
 the commit's time and its run into three labels), so it compares the content:
-the layers and the config without those three labels. Then:
+the layers and the config without those three labels (an image whose `created`
+is not its commit's time gets every test job). Then:
 
 | The PR's image | Test inputs* changed since `main` tested it | Tests |
 |---|---|---|

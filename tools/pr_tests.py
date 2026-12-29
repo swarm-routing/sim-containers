@@ -19,6 +19,7 @@ hits) and then asks, per image, whether its tests can tell anything new:
     (revision, created, build-run; #52, #270). So the comparison is the
     image's content: its layers (rootfs diff_ids), its platform and its
     config (env, cmd, workdir, the other labels...) without those three.
+    A candidate whose `created` is not its commit's time is never skipped.
   * And no test input changed since the commit that reference was tested at
     (its revision label), up to this run's HEAD: the files under test/, the
     test wiring (tools/ns3_matrix.py, tools/pass_markers.py, this file,
@@ -139,13 +140,27 @@ def fingerprint(inspect):
     return hashlib.sha256(json.dumps(content(inspect), sort_keys=True).encode()).hexdigest()
 
 
-def revision(inspect):
-    """The commit a reference image was built (and tested) at, from its label."""
+def label(inspect, key):
+    """An org.opencontainers.image label of an image, "" when it has none."""
     img = inspect[0] if isinstance(inspect, list) else inspect
     if isinstance(img, dict) and "rootfs" not in img and "Config" not in img:
         img = img.get("linux/amd64") or next(v for v in img.values() if "rootfs" in v)
     cfg = img.get("Config") or img.get("config") or {}
-    return (cfg.get("Labels") or {}).get("org.opencontainers.image.revision", "")
+    return (cfg.get("Labels") or {}).get(f"org.opencontainers.image.{key}", "")
+
+
+def revision(inspect):
+    """The commit a reference image was built (and tested) at, from its label."""
+    return label(inspect, "revision")
+
+
+def commit_time(rev):
+    """The commit's time as the `created` label carries it (publish-images.yml), or None."""
+    if not re.fullmatch(r"[0-9a-f]{40}", rev or ""):
+        return None
+    r = subprocess.run(["git", "show", "-s", "--date=format-local:%Y-%m-%dT%H:%M:%SZ", "--format=%cd", rev],
+                       capture_output=True, text=True, env={**os.environ, "TZ": "UTC0"})
+    return r.stdout.strip() if r.returncode == 0 else None
 
 
 def git_changed(rev, head="HEAD"):
@@ -157,9 +172,10 @@ def git_changed(rev, head="HEAD"):
     return r.stdout.split() if r.returncode == 0 else None
 
 
-def plan(entry, candidate, reference, changed=None):
+def plan(entry, candidate, reference, changed=None, committed=None):
     """(test parts to run, reason) for one image; no parts means skip it."""
     changed = changed or git_changed
+    committed = committed or commit_time
     full = entry["test_parts"]
     if candidate is None:
         return full, "no candidate digest: every test job"
@@ -171,6 +187,10 @@ def plan(entry, candidate, reference, changed=None):
         return full, f"cannot compare with main ({e}): every test job"
     if not same:
         return full, "content differs from what main tested: every test job"
+    # The fingerprint leaves `created` out, so a missing or wrong one must not be skipped over.
+    created = label(candidate, "created")
+    if not created or created != committed(revision(candidate)):
+        return full, f"the candidate's created label ('{created}') is not its commit's time: every test job"
     try:
         rev = revision(reference)
     except (StopIteration, AttributeError):

@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stdout
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(__file__))
 import ns3_matrix as m  # noqa: E402
@@ -17,6 +18,14 @@ import pr_tests as pt  # noqa: E402
 
 REV = "b84689c" + "0" * 33
 SPLITS = {"sanitized": 1}
+CREATED = "2026-11-10T16:40:00Z"
+
+
+def setUpModule():
+    # the candidates' commits are made up: git knows no time for them
+    p = mock.patch.object(pt, "commit_time", lambda rev: CREATED)
+    p.start()
+    unittest.addModuleCleanup(p.stop)
 
 
 def oci(rev=REV, run="42866856191-1", layers=("sha256:aa", "sha256:bb"), env=("NS3_VERSION=3.49",)):
@@ -24,6 +33,7 @@ def oci(rev=REV, run="42866856191-1", layers=("sha256:aa", "sha256:bb"), env=("N
     return {"created": "2026-11-10T16:42:13Z", "architecture": "amd64", "os": "linux",
             "config": {"Env": list(env), "Cmd": ["bash"], "WorkingDir": "/opt/ns-3",
                        "Labels": {"org.opencontainers.image.revision": rev,
+                                  "org.opencontainers.image.created": CREATED,
                                   "io.github.swarm-routing.build-run": run,
                                   "io.github.swarm-routing.ns3.profile": "debug"}},
             "rootfs": {"type": "layers", "diff_ids": list(layers)},
@@ -113,6 +123,24 @@ class Plan(unittest.TestCase):
         self.assertEqual(pt.plan(e, oci(), None, changed([]))[0], e["test_parts"])
         self.assertEqual(pt.plan(e, None, oci(), changed([]))[0], e["test_parts"])
         self.assertEqual(pt.plan(e, oci(layers=()), oci(), changed([]))[0], e["test_parts"])
+
+    def test_missing_or_wrong_created_runs_everything(self):
+        # left out of the fingerprint, so checked on its own (#270)
+        e = entry("3.49-debug")
+        for value in (None, "", "2026-12-25T00:00:00Z", "unknown"):
+            cand = oci()
+            cand["config"]["Labels"]["org.opencontainers.image.created"] = value
+            if value is None:
+                del cand["config"]["Labels"]["org.opencontainers.image.created"]
+            parts, why = pt.plan(e, cand, oci(), changed([]))
+            self.assertEqual(parts, e["test_parts"], value)
+            self.assertIn("created label", why)
+        # git does not know the commit: nothing to trust
+        self.assertEqual(pt.plan(e, oci(), oci(), changed([]), lambda rev: None)[0], e["test_parts"])
+        # an image of main from before the label had one is still comparable
+        old = oci()
+        del old["config"]["Labels"]["org.opencontainers.image.created"]
+        self.assertEqual(pt.plan(e, oci(), old, changed([]))[0], [])
 
     def test_undiffable_revision_runs_everything(self):
         e = entry("3.49-debug")

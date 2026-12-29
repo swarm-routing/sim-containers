@@ -1,5 +1,4 @@
-# Copyright (c) 2026 Daniel Joppi (https://github.com/swarm-routing)
-# SPDX-License-Identifier: MIT OR GPL-2.0-only
+# Managed by swarm-routing/.github tools/org-sync: edit templates/workflows/pr-title.yml there.
 name: PR title
 
 # The squash title is the commit on main: a lowercase Conventional Commit
@@ -13,4 +12,4 @@ permissions: {}
 
 jobs:
   title:
-    uses: swarm-routing/.github/.github/workflows/reusable-pr-title.yml@5c351f0b686bf4e7da26a26f4e5a6d7d74935a9f # main@2026-12-29
+    uses: swarm-routing/.github/.github/workflows/reusable-pr-title.yml@47cc1d997861fcb8412081a084e278e3bf23c2ce # main@2026-12-29

@@ -242,7 +242,17 @@ ARG REVISION=unknown
 # produce byte-identical candidates from the cache, and one run's cleanup
 # could delete what the other is still testing (sim-containers#52).
 ARG BUILD_RUN=local
-# title and description name the image's ns-3 release, profile and base; the
+# The commit's time (RFC 3339, UTC), never the wall clock: two builds of one
+# commit carry the same labels but for BUILD_RUN (#270). A label only, not
+# BuildKit's SOURCE_DATE_EPOCH, so a new commit cannot touch a cached layer.
+ARG CREATED=unknown
+# The image's own versioned tag, and the base it was built on: BASE_IMAGE's
+# fully qualified name and its digest (tools/ns3_matrix.py passes all three).
+ARG REF_NAME=local
+ARG BASE_NAME=unknown
+ARG BASE_DIGEST=unknown
+# All 14 pre-defined org.opencontainers.image keys (OCI image-spec v1.1.1) are
+# set. title and description name the image's ns-3 release, profile and base; the
 # same keys go on the image index as annotations at build time
 # (publish-images.yml), so the registry's package page shows them and the
 # promoted tags, a carbon copy of the tested digest, carry them (test/run.sh
@@ -253,6 +263,11 @@ LABEL org.opencontainers.image.source="https://github.com/swarm-routing/sim-cont
       org.opencontainers.image.url="https://github.com/swarm-routing/sim-containers" \
       org.opencontainers.image.documentation="https://github.com/swarm-routing/sim-containers#which-image" \
       org.opencontainers.image.vendor="swarm-routing" \
+      org.opencontainers.image.authors="swarm-routing (https://github.com/swarm-routing)" \
+      org.opencontainers.image.created="${CREATED}" \
+      org.opencontainers.image.ref.name="${REF_NAME}" \
+      org.opencontainers.image.base.name="${BASE_NAME}" \
+      org.opencontainers.image.base.digest="${BASE_DIGEST}" \
       org.opencontainers.image.revision="${REVISION}" \
       io.github.swarm-routing.build-run="${BUILD_RUN}" \
       org.opencontainers.image.version="${NS3_VERSION}" \

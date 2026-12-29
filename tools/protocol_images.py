@@ -156,7 +156,7 @@ def entry(profile, ns3_version, base_ref, base_digest, ns3_release, mods, lock, 
     if ns3_version == "latest":
         tags.append(f"latest-{profile}")
     e = {"profile": profile, "ns3": ns3_release, "base_ref": base_ref,
-         "base_image": f"{BASE}@{base_digest}", "recipe": rec,
+         "base_image": f"{BASE}@{base_digest}", "base_digest": base_digest, "recipe": rec,
          "dependencies": ",".join(m["pinned"] for m in mods),
          "core_lock": f"{lock['repo']}@{lock['tag']} {lock['commit']}",
          "core_version": lock["version"], "core_commit": lock["commit"],

@@ -200,6 +200,12 @@ def plan_for(supported):
             + [(os_, p, "patched") for os_, p in PATCHED])
 
 
+def base_labels(base):
+    """(org.opencontainers.image.base.name, .base.digest) of a BASES entry; the name fully qualified."""
+    name, digest = base.split("@")
+    return f"docker.io/library/{name}", digest
+
+
 def entries(chosen, newest_full, sha7="", splits=None):
     splits = read_suites()[1] if splits is None else splits
     out = []
@@ -218,6 +224,9 @@ def entries(chosen, newest_full, sha7="", splits=None):
                 "patches": " ".join(PATCHES) if patched else "",
                 "sim_tools_commit": SIM_TOOLS_COMMIT if patched else "",
                 "base_image": BASES[os_],
+                # the image's own OCI labels (#270): its base, and one versioned tag
+                **dict(zip(("base_name", "base_digest"), base_labels(BASES[os_]))),
+                "ref_name": own_tag({"version": full, "os": os_, "profile": profile, "variant": variant}),
                 "experimental": os_ == "alpine",
                 "name": (f"{minor}-{os_}-{profile}" if os_ != "ubuntu" else f"{minor}-{profile}") + suffix,
                 "cache": f"{minor}-{os_}-{profile}{suffix}",

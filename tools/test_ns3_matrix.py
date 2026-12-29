@@ -5,6 +5,7 @@
 import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -252,19 +253,46 @@ class UnitShards(unittest.TestCase):
         errs = suites(GROUPS + "shard full 1/2 wifi\nshard full 2/2 core network aodv\n")
         self.assertTrue(any("no split line uses" in e for e in errs), errs)
 
-    def test_main_only_is_not_a_group(self):
-        text = GROUPS + "main-only ns3-tcp-cubic\nsplit sanitized 2\nshard full 1/2 wifi\nshard full 2/2 core network aodv\n"
+    def test_suite_lines_are_not_groups(self):
+        text = GROUPS + "main-only ns3-tcp-cubic\nrun-first wifi-gcr\nsplit sanitized 2\nshard full 1/2 wifi\nshard full 2/2 core network aodv\n"
         self.assertEqual(suites(text), [])
         with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
             f.write(text)
         try:
-            self.assertNotIn("main-only", m.read_suites(f.name)[0])
+            self.assertFalse(set(m.SUITE_LINES) & set(m.read_suites(f.name)[0]))
         finally:
             os.unlink(f.name)
 
-    def test_empty_main_only_fails(self):
-        errs = suites(GROUPS + "main-only\n")
-        self.assertTrue(any("main-only line names no suite" in e for e in errs), errs)
+    def test_empty_suite_line_fails(self):
+        for key in m.SUITE_LINES:
+            errs = suites(GROUPS + f"{key}\n")
+            self.assertTrue(any(f"{key} line names no suite" in e for e in errs), errs)
+
+    def test_the_wrapped_runner_only_defers_and_reorders(self):
+        """test/unit.sh's stand-in for the test runner, on a runner that lists five suites."""
+        with open(os.path.join(os.path.dirname(m.SUITES), "unit.sh"), encoding="utf-8") as f:
+            body = f.read().split("<<'EOF'\n", 1)[1].split("\nEOF\n", 1)[0]
+        with tempfile.TemporaryDirectory() as d:
+            def write(name, text):
+                with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                    f.write(text)
+                os.chmod(os.path.join(d, name), 0o755)
+
+            def run(deferred, first, *args):
+                write("unit-deferred.txt", deferred + "\n")
+                write("unit-first.txt", first + "\n")
+                p = subprocess.run([os.path.join(d, "runner"), *args], capture_output=True, text=True, timeout=60)
+                return p.returncode, p.stdout.split()
+
+            write("runner", body.replace("/tmp/", d + "/"))
+            write("runner.real", '#!/bin/bash\n[ "$1" = --suite=b ] && { echo ran; exit 4; }\nprintf "%s\\n" a b c d e\nexit "${RC:-0}"\n')
+            names = ("--print-test-name-list", "--test-type=unit")
+            self.assertEqual(run("", "", *names), (0, list("abcde")))
+            self.assertEqual(run("", "d\nb\nabsent\nd", *names), (0, list("dbace")))
+            self.assertEqual(run("d", "d\nb", *names), (0, list("bace")))
+            self.assertEqual(run("d", "d\nb", "--suite=b"), (4, ["ran"]))
+            with mock.patch.dict(os.environ, RC="3"):
+                self.assertEqual(run("", "d", *names)[0], 3)
 
     def test_parts(self):
         self.assertEqual(m.test_parts("debug", {"sanitized": 3}),

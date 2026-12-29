@@ -24,6 +24,15 @@ light core network internet
 # (#89's and #92's runs).
 main-only ns3-tcp-cubic
 
+# Suites to start first (sim-containers#86). `run-first <suite>...`: the unit
+# stage starts these before the others, longest first, on every run; a suite
+# the group does not have is ignored. test.py starts suites in the test
+# runner's order, which has wifi-mac-ofdma late: in 32 sanitized pull-request
+# jobs (2026-12-16 to 12-25) test.py ended 220 to 662 s after that suite's own
+# time (699-1438 s), the other cores running dry. Listed: every suite that
+# averaged above 300 s there, and ns3-tcp-cubic, the longest on main.
+run-first ns3-tcp-cubic wifi-mac-ofdma wifi-gcr wifi-channel-settings wifi-mlo threaded-simulator
+
 # Split test jobs (sim-containers#86). `split <profile> <N>`: publish-images.yml
 # tests that profile's image in parallel jobs on the same digest: one job with
 # every stage but unit, and the unit stage as N jobs. N = 1 runs the whole

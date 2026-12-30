@@ -52,7 +52,7 @@ env:
   # Same pin as test/run.sh's security stage and publish-images.yml.
   TRIVY: ghcr.io/aquasecurity/trivy:0.76.1@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c
   # swarm-routing/.github's ci-tools image, promoted from fe683ae (swarm-routing/.github#712, cmd/os-refresh)
-  CI_TOOLS: ghcr.io/swarm-routing/ci-tools@sha256:5344536f75106c784dc3cd3b146ecfa0aa00f8bc0cc3fb776de7ebaacca1240c
+  CI_TOOLS: ghcr.io/swarm-routing/ci-tools@sha256:32035735aa813cea14ae8b2eb90c8b9d4b784eb151d14e841b1b91c353ebb469
 
 jobs:
   scan:

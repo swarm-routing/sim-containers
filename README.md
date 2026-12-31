@@ -33,7 +33,10 @@ scans the `latest-*` images with Trivy and dispatches the refresh when an OS
 package has a fixable vulnerability of MEDIUM or higher, at most once a day; a
 failed refresh opens an issue here. The CVEs a refresh cannot fix (no fixed
 version yet, or not in an OS package) and the LOW ones are listed in one issue, *[security] unfixed CVEs
-in ns3-dev images*, which every scan rewrites (#30).
+in ns3-dev images*, which every scan rewrites (#30). The base images
+themselves stay pinned by digest: the weekly *Refresh base digests* workflow
+(`refresh-bases.yml`, #28) opens a PR when a base's tag names a new digest, and
+merging it rebuilds the supported release.
 
 | Release | Base | Profiles |
 |---|---|---|

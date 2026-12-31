@@ -33,6 +33,7 @@ tools/pr_tests.py                 which images and stages a PR tests (the `selec
 tools/pass_markers.py             promote's check: every test job passed, on one digest
 tools/cache_tags.py               which ns3-dev-cache tags the daily cleanup deletes (rule 14)
 tools/unfixed_cves.py             the rolling issue of the CVEs no OS refresh fixes (os-refresh.yml, #30)
+tools/refresh_bases.py            the digests the base images' tags name now, written into the pins (refresh-bases.yml)
 tools/protocol_images.py          ns3-protocol-dev's inputs (ns3-dev latest-* digest, newest module releases), tags, build-or-skip
 tools/release/dist.sh             the release asset: the pipeline's source tarball, checked (`make dist`)
 .cz.toml, CITATION.cff            Commitizen config and the version it bumps; releases run through release.yml (the org reusable-release.yml)
@@ -45,7 +46,7 @@ test/downstream.{sh,txt}          the downstream canary (a wrapper of swarm-rout
 test/fixtures/                    swarm-hello (smoke), manet-canary (integration), profile-probe (profile), protocol-hello (protocol); GPL-2.0-only
 .trivyignore, .hadolint.yaml      accepted Dockerfile findings; hadolint settings
 .github/workflows/                publish-images.yml (build, test by digest, promote, sign; `images gate`), publish-protocol-images.yml (ns3-protocol-dev), container-security.yml,
-                                  os-refresh.yml (daily scan, dispatches publish-images' `refresh`, #218),
+                                  os-refresh.yml (daily scan, dispatches publish-images' `refresh`, #218), refresh-bases.yml (weekly PR moving the base digests, #28),
                                   docs-examples.yml (the CI guide's examples, #16), pr-title.yml, release.yml, candidates-cleanup.yml, licence.yml, sync-labels.yml; org-managed: org-sync.yml,
                                   review-gate.yml, dco.yml, scorecard.yml; .github/ISSUE_TEMPLATE/ (+ image-request.yml)
 ```
